@@ -8,7 +8,7 @@
       <select
         name="examDate"
         [ngModel]="filters.examDate"
-        (ngModelChange)="filters.examDate = $event"
+        (ngModelChange)="onExamDateChange($event)"
         [disabled]="loadingMeta() || !dates().length"
       >
         @if (!dates().length) {
@@ -25,7 +25,7 @@
       <select
         name="collegeType"
         [ngModel]="filters.collegeType"
-        (ngModelChange)="filters.collegeType = $event"
+        (ngModelChange)="onCollegeTypeChange($event)"
         [disabled]="loadingMeta()"
       >
         @for (t of collegeTypes(); track t.collegeType) {
@@ -42,6 +42,7 @@
         min="1"
         max="200"
         [(ngModel)]="filters.top"
+        (change)="search()"
         placeholder="10"
       />
     </label>
@@ -145,6 +146,14 @@
             </tr>
           }
         </tbody>
+        @if (filteredRows().length) {
+          <tfoot>
+            <tr class="total-row">
+              <td colspan="6" class="total-row__label">Total</td>
+              <td class="total-row__value">{{ filteredSummary().totalStudents | number }}</td>
+            </tr>
+          </tfoot>
+        }
       </table>
     </div>
 

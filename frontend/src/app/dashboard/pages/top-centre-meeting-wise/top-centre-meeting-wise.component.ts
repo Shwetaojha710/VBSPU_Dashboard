@@ -133,11 +133,23 @@ export class TopCentreMeetingWiseComponent implements OnInit {
     this.loadReport();
   }
 
+  protected onExamDateChange(value: string): void {
+    if (this.filters.examDate === value) return;
+    this.filters.examDate = value;
+    this.loadReport();
+  }
+
+  protected onCollegeTypeChange(value: string): void {
+    if (this.filters.collegeType === value) return;
+    this.filters.collegeType = value;
+    this.loadReport();
+  }
+
   protected reset(): void {
     const types = this.collegeTypes();
     const dates = this.dates();
     this.filters = {
-      examDate: dates[0] || '',
+      examDate: pickDefaultExamDate(dates),
       collegeType: types.find((t) => t.collegeType === 'SELF FINANCE')?.collegeType || types[0]?.collegeType || 'SELF FINANCE',
       top: 10
     };
@@ -159,41 +171,74 @@ export class TopCentreMeetingWiseComponent implements OnInit {
   }
 
   protected exportExcel(): void {
-    const list = this.filteredRows();
-    if (!list.length) {
+    const centres = this.filteredCentres();
+    if (!centres.length) {
       this.error.set('No rows to export.');
       return;
     }
-    const headers = [
-      'Rank',
-      'Center Code',
-      'Center Name',
-      'College Type',
-      'District',
-      'Meeting',
-      'Student Count',
-      'Max Meeting Count'
-    ];
-    const lines = [
-      headers.join(','),
-      ...list.map((r) =>
-        [
-          r.rank,
-          csv(r.centerCode),
-          csv(r.centerName),
-          csv(r.collegeType),
-          csv(r.district),
-          csv(r.meeting),
-          r.studentCount,
-          r.maxMeetingCount
-        ].join(',')
-      )
-    ];
-    const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    this.error.set('');
+
+    const examDate = this.displayDate(this.filters.examDate);
+    const summary = this.filteredSummary();
+    const td = 'border:1px solid #000;padding:4px 6px;vertical-align:middle;';
+    const tdC = `${td}text-align:center;`;
+    const tdL = `${td}text-align:left;`;
+
+    // Portal Excel layout: flat rows (no merges) + Exam Date column + Total footer.
+    const rowsHtml: string[] = [];
+    for (const c of centres) {
+      for (const m of c.meetings) {
+        rowsHtml.push(`<tr>
+          <td style="${tdC}">${c.rank}</td>
+          <td style="${tdC}">${esc(c.centerCode)}</td>
+          <td style="${tdL}">${esc(c.centerName)}</td>
+          <td style="${tdC}">${esc(c.collegeType)}</td>
+          <td style="${tdC}">${esc(c.district)}</td>
+          <td style="${tdC}">${esc(examDate)}</td>
+          <td style="${tdL}">${esc(m.meeting)}</td>
+          <td style="${tdC}">${m.studentCount}</td>
+        </tr>`);
+      }
+    }
+
+    const html = `<!DOCTYPE html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+<meta charset="UTF-8" />
+<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet>
+<x:Name>TopCentreMeetingWise</x:Name>
+<x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions>
+</x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->
+<style>
+  table { border-collapse: collapse; font-family: Calibri, Arial, sans-serif; font-size: 11pt; }
+</style>
+</head>
+<body>
+<table>
+  <tr>
+    <th style="${tdC}background:#1F4E79;color:#FFFFFF;font-weight:700;">Rank</th>
+    <th style="${tdC}background:#1F4E79;color:#FFFFFF;font-weight:700;">Center Code</th>
+    <th style="${tdC}background:#1F4E79;color:#FFFFFF;font-weight:700;">Center Name</th>
+    <th style="${tdC}background:#1F4E79;color:#FFFFFF;font-weight:700;">College Type</th>
+    <th style="${tdC}background:#1F4E79;color:#FFFFFF;font-weight:700;">District</th>
+    <th style="${tdC}background:#1F4E79;color:#FFFFFF;font-weight:700;">Exam Date</th>
+    <th style="${tdC}background:#1F4E79;color:#FFFFFF;font-weight:700;">Meeting</th>
+    <th style="${tdC}background:#1F4E79;color:#FFFFFF;font-weight:700;">Student Count</th>
+  </tr>
+  ${rowsHtml.join('\n')}
+  <tr>
+    <td colspan="7" style="${td}text-align:right;font-weight:700;background:#D6EAF8;">Total</td>
+    <td style="${tdC}font-weight:700;background:#D6EAF8;">${summary.totalStudents}</td>
+  </tr>
+</table>
+</body>
+</html>`;
+
+    const blob = new Blob(['\ufeff' + html], { type: 'application/vnd.ms-excel;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `top-centre-meeting-wise-${this.filters.examDate || 'report'}.csv`;
+    a.download = `TopCentreMeetingWise_${this.filters.examDate || 'report'}.xls`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -212,11 +257,11 @@ export class TopCentreMeetingWiseComponent implements OnInit {
     this.loadingMeta.set(true);
     this.http.get<FiltersResponse>(`${environment.apiUrl}/dashboard/top-centre-meeting-wise/filters`).subscribe({
       next: (res) => {
-        const dates = res.dates ?? [];
+        const dates = [...(res.dates ?? [])].sort((a, b) => b.localeCompare(a));
         const types = res.collegeTypes ?? [];
         this.dates.set(dates);
         this.collegeTypes.set(types);
-        this.filters.examDate = dates[0] || '';
+        this.filters.examDate = pickDefaultExamDate(dates);
         this.filters.collegeType =
           res.defaultCollegeType ||
           types.find((t) => t.collegeType === 'SELF FINANCE')?.collegeType ||
@@ -278,6 +323,24 @@ export class TopCentreMeetingWiseComponent implements OnInit {
   }
 }
 
+/** Prefer today's exam date; else nearest past; else nearest future. */
+function pickDefaultExamDate(dates: string[]): string {
+  if (!dates.length) return '';
+  const today = localIsoDate();
+  if (dates.includes(today)) return today;
+  const past = dates.filter((d) => d <= today);
+  if (past.length) return past[0]; // dates are DESC, so first past is nearest
+  return dates[dates.length - 1];
+}
+
+function localIsoDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 function centreMatches(c: CentreGroup, q: string): boolean {
   const hay = [
     c.rank,
@@ -293,8 +356,10 @@ function centreMatches(c: CentreGroup, q: string): boolean {
   return hay.includes(q);
 }
 
-function csv(value: string | number | null | undefined): string {
-  const s = value === null || value === undefined ? '' : String(value);
-  if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
-  return s;
+function esc(value: string | number | null | undefined): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }

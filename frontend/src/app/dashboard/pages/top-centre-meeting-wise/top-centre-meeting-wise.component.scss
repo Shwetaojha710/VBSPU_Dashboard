@@ -234,6 +234,24 @@
   color: #9a3412;
 }
 
+.total-row {
+  background: #f1f5f9;
+}
+
+.total-row__label {
+  text-align: right;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.total-row__value {
+  text-align: right;
+  font-weight: 800;
+  font-size: 14px;
+  color: #0f172a;
+  white-space: nowrap;
+}
+
 .empty {
   text-align: center;
   color: var(--color-text-secondary);

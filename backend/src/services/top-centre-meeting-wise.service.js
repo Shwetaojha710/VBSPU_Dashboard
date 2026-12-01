@@ -48,9 +48,10 @@ const getFilters = async () => {
     `),
   ]);
 
+  // Newest exam date first (DESC) for the filter dropdown.
   const dates = [
     ...new Set((datesResult.recordset || []).map((r) => formatDate(r.examDate)).filter(Boolean)),
-  ].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+  ].sort((a, b) => b.localeCompare(a));
 
   const collegeTypes = (typesResult.recordset || []).map((r) => ({
     collegeType: display(r.collegeType),
