@@ -1,0 +1,161 @@
+<section class="page" aria-label="Top Centres Meeting Wise">
+  <a class="page__link" routerLink="/">← Back to Overview</a>
+  <h1 class="page__title">Top Centres Meeting Wise</h1>
+
+  <form class="filters" (ngSubmit)="search()">
+    <label class="field">
+      <span>Exam Date</span>
+      <select
+        name="examDate"
+        [ngModel]="filters.examDate"
+        (ngModelChange)="filters.examDate = $event"
+        [disabled]="loadingMeta() || !dates().length"
+      >
+        @if (!dates().length) {
+          <option value="">No dates</option>
+        }
+        @for (d of dates(); track d) {
+          <option [value]="d">{{ displayDate(d) }}</option>
+        }
+      </select>
+    </label>
+
+    <label class="field">
+      <span>College Type</span>
+      <select
+        name="collegeType"
+        [ngModel]="filters.collegeType"
+        (ngModelChange)="filters.collegeType = $event"
+        [disabled]="loadingMeta()"
+      >
+        @for (t of collegeTypes(); track t.collegeType) {
+          <option [value]="t.collegeType">{{ t.collegeType }}</option>
+        }
+      </select>
+    </label>
+
+    <label class="field">
+      <span>Top Centres</span>
+      <input
+        type="number"
+        name="top"
+        min="1"
+        max="200"
+        [(ngModel)]="filters.top"
+        placeholder="10"
+      />
+    </label>
+
+    <label class="field field--search">
+      <span>Search</span>
+      <input
+        type="text"
+        name="tableSearch"
+        class="field__control"
+        [value]="searchQuery()"
+        (input)="onSearchChange($any($event.target).value)"
+        placeholder="Search centre, district, meeting…"
+        autocomplete="off"
+        spellcheck="false"
+      />
+    </label>
+
+    <div class="filters__actions">
+      <button type="submit" class="btn btn--search" [disabled]="loading() || loadingMeta()">Search</button>
+      <button type="button" class="btn btn--reset" (click)="reset()" [disabled]="loading()">Reset</button>
+      <button type="button" class="btn btn--excel" (click)="exportExcel()" [disabled]="!filteredRows().length">
+        Export to Excel
+      </button>
+      <button type="button" class="btn btn--print" (click)="print()" [disabled]="!filteredRows().length">
+        Print
+      </button>
+    </div>
+  </form>
+
+  <div class="kpis">
+    <article class="kpi kpi--blue">
+      <span class="kpi__label">Centres</span>
+      <strong class="kpi__value">{{ filteredSummary().centres | number }}</strong>
+    </article>
+    <article class="kpi kpi--green">
+      <span class="kpi__label">Total Students (All Meetings)</span>
+      <strong class="kpi__value">{{ filteredSummary().totalStudents | number }}</strong>
+    </article>
+    <article class="kpi kpi--amber">
+      <span class="kpi__label">Highest Meeting Count</span>
+      <strong class="kpi__value">{{ filteredSummary().highestMeetingCount | number }}</strong>
+    </article>
+  </div>
+
+  @if (error()) {
+    <p class="page__error" role="alert">{{ error() }}</p>
+  }
+
+  @if (loading() || loadingMeta()) {
+    <p class="page__text">Loading Top Centres Meeting Wise…</p>
+  } @else {
+    <div class="table-head">
+      <h2 class="table-head__title">
+        Top {{ filters.top || 10 }} Centres – Meeting Wise Student Count
+      </h2>
+      @if (appliedLabel()) {
+        <p class="table-head__sub">{{ appliedLabel() }}</p>
+      }
+    </div>
+
+    <div class="table-wrap">
+      <table class="grid">
+        <thead>
+          <tr>
+            <th>Rank</th>
+            <th>Center Code</th>
+            <th>Center Name</th>
+            <th>College Type</th>
+            <th>District</th>
+            <th>Meeting</th>
+            <th>Student Count</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of filteredRows(); track row.centerCode + '-' + (row.meeting || '') + '-' + row.rank) {
+            <tr [class.row-peak]="row.isPeak">
+              @if (row.isFirstMeeting) {
+                <td [attr.rowspan]="row.meetingRowSpan" class="cell-rank">{{ row.rank }}</td>
+                <td [attr.rowspan]="row.meetingRowSpan">{{ row.centerCode }}</td>
+                <td [attr.rowspan]="row.meetingRowSpan" class="cell-name">{{ row.centerName || '—' }}</td>
+                <td [attr.rowspan]="row.meetingRowSpan">{{ row.collegeType || '—' }}</td>
+                <td [attr.rowspan]="row.meetingRowSpan">{{ row.district || '—' }}</td>
+              }
+              <td>{{ row.meeting || '—' }}</td>
+              <td class="cell-count" [class.cell-count--peak]="row.isPeak">
+                {{ row.studentCount | number }}
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="7" class="empty">
+                @if (!searched()) {
+                  Select filters and click Search.
+                } @else if (searchQuery().trim()) {
+                  No matching centres for this search.
+                } @else {
+                  No centres found for these filters.
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    @if (filteredCentres().length) {
+      <p class="page__meta">
+        Showing {{ filteredCentres().length | number }} centre{{ filteredCentres().length === 1 ? '' : 's' }}
+        @if (searchQuery().trim()) {
+          <span>(filtered from {{ centres().length | number }})</span>
+        }
+        · {{ filteredRows().length | number }} meeting row{{ filteredRows().length === 1 ? '' : 's' }}
+      </p>
+    }
+  }
+</section>

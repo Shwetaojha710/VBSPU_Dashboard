@@ -10,6 +10,7 @@ const examAttendanceService = require('../services/exam-attendance.service');
 const examRemunerationService = require('../services/exam-remuneration.service');
 const copyScanStatusService = require('../services/copy-scan-status.service');
 const attendanceVerificationSummaryService = require('../services/attendance-verification-summary.service');
+const topCentreMeetingWiseService = require('../services/top-centre-meeting-wise.service');
 const ApiError = require('../utils/ApiError');
 
 const getSummary = async (req, res, next) => {
@@ -341,6 +342,34 @@ const setExamRemunerationVerified = async (req, res, next) => {
   }
 };
 
+const getTopCentreMeetingWiseFilters = async (req, res, next) => {
+  try {
+    res.status(200).json(await topCentreMeetingWiseService.getFilters());
+  } catch (err) {
+    console.error('Top centre meeting wise filters failed:', err.message);
+    next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
+  }
+};
+
+const getTopCentreMeetingWise = async (req, res, next) => {
+  try {
+    res.status(200).json(
+      await topCentreMeetingWiseService.getReport({
+        examDate: req.query.examDate,
+        collegeType: req.query.collegeType,
+        top: req.query.top,
+        sessionId: req.query.sessionId,
+      })
+    );
+  } catch (err) {
+    if (err.status === 400) {
+      return next(new ApiError(400, err.message));
+    }
+    console.error('Top centre meeting wise failed:', err.message);
+    next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
+  }
+};
+
 module.exports = {
   getSummary,
   getDetail,
@@ -368,4 +397,6 @@ module.exports = {
   getCopyScanStatusDetails,
   getAttendanceVerificationFilters,
   getAttendanceVerificationSummary,
+  getTopCentreMeetingWiseFilters,
+  getTopCentreMeetingWise,
 };

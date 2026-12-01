@@ -115,6 +115,14 @@ function keywordsForNav(label: string, path: string): string[] {
       'present',
       'absent'
     ],
+    'top-centre-meeting-wise': [
+      'top centres',
+      'top center',
+      'meeting wise',
+      'centre meeting',
+      'student count',
+      'self finance'
+    ],
     'ai-teaching-faculty': ['faculty', 'staff', 'teaching', 'ai'],
     'research-quality': ['research', 'quality', 'naac', 'iqac'],
     'finance-hr-campus': ['finance', 'fee', 'fees', 'hr', 'campus'],

@@ -29,5 +29,7 @@ router.get('/copy-scan-status/details', dashboardController.getCopyScanStatusDet
 router.get('/copy-scan-status', dashboardController.getCopyScanStatus);
 router.get('/attendance-verification-summary/filters', dashboardController.getAttendanceVerificationFilters);
 router.get('/attendance-verification-summary', dashboardController.getAttendanceVerificationSummary);
+router.get('/top-centre-meeting-wise/filters', dashboardController.getTopCentreMeetingWiseFilters);
+router.get('/top-centre-meeting-wise', dashboardController.getTopCentreMeetingWise);
 
 module.exports = router;

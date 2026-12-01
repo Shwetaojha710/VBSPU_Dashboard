@@ -100,6 +100,11 @@
       "icon": "clipboard-list"
     },
     {
+      "label": "Top Centres Meeting Wise",
+      "path": "top-centre-meeting-wise",
+      "icon": "clipboard-list"
+    },
+    {
       "label": "AI Teaching & Faculty",
       "path": "ai-teaching-faculty",
       "icon": "brain",
