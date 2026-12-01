@@ -257,7 +257,7 @@ export class TopCentreMeetingWiseComponent implements OnInit {
     this.loadingMeta.set(true);
     this.http.get<FiltersResponse>(`${environment.apiUrl}/dashboard/top-centre-meeting-wise/filters`).subscribe({
       next: (res) => {
-        const dates = [...(res.dates ?? [])].sort((a, b) => b.localeCompare(a));
+        const dates = [...(res.dates ?? [])].sort((a, b) => a.localeCompare(b));
         const types = res.collegeTypes ?? [];
         this.dates.set(dates);
         this.collegeTypes.set(types);
@@ -329,8 +329,8 @@ function pickDefaultExamDate(dates: string[]): string {
   const today = localIsoDate();
   if (dates.includes(today)) return today;
   const past = dates.filter((d) => d <= today);
-  if (past.length) return past[0]; // dates are DESC, so first past is nearest
-  return dates[dates.length - 1];
+  if (past.length) return past[past.length - 1]; // ASC list → last past is nearest
+  return dates[0];
 }
 
 function localIsoDate(): string {

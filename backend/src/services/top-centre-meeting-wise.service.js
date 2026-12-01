@@ -37,7 +37,7 @@ const getFilters = async () => {
         UNION
         SELECT CAST(ExamDate AS date) FROM dbo.Pg5 WITH (NOLOCK) WHERE ExamDate IS NOT NULL
       ) d
-      ORDER BY examDate DESC
+      ORDER BY examDate ASC
     `),
     pool.request().query(`
       SELECT CollegeType AS collegeType, COUNT(*) AS collegeCount
@@ -48,10 +48,10 @@ const getFilters = async () => {
     `),
   ]);
 
-  // Newest exam date first (DESC) for the filter dropdown.
+  // Oldest exam date first (ASC) for the filter dropdown.
   const dates = [
     ...new Set((datesResult.recordset || []).map((r) => formatDate(r.examDate)).filter(Boolean)),
-  ].sort((a, b) => b.localeCompare(a));
+  ].sort((a, b) => a.localeCompare(b));
 
   const collegeTypes = (typesResult.recordset || []).map((r) => ({
     collegeType: display(r.collegeType),
