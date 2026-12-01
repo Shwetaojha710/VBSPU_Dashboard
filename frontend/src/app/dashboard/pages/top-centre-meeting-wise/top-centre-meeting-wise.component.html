@@ -5,19 +5,23 @@
   <form class="filters" (ngSubmit)="search()">
     <label class="field">
       <span>Exam Date</span>
-      <select
+      <input
+        type="date"
         name="examDate"
+        class="field__date"
+        [class.field__date--exam]="isExamDate(filters.examDate)"
         [ngModel]="filters.examDate"
         (ngModelChange)="onExamDateChange($event)"
-        [disabled]="loadingMeta() || !dates().length"
-      >
-        @if (!dates().length) {
-          <option value="">No dates</option>
-        }
+        [min]="dateMin()"
+        [max]="dateMax()"
+        [disabled]="loadingMeta()"
+        list="exam-date-options"
+      />
+      <datalist id="exam-date-options">
         @for (d of dates(); track d) {
           <option [value]="d">{{ displayDate(d) }}</option>
         }
-      </select>
+      </datalist>
     </label>
 
     <label class="field">
@@ -71,6 +75,25 @@
         Print
       </button>
     </div>
+
+    @if (dates().length) {
+      <div class="exam-dates" aria-label="Available exam dates">
+        <span class="exam-dates__label">Exam dates</span>
+        <div class="exam-dates__list">
+          @for (d of dates(); track d) {
+            <button
+              type="button"
+              class="exam-date-chip"
+              [class.exam-date-chip--active]="filters.examDate === d"
+              (click)="onExamDateChange(d)"
+              [disabled]="loading() || loadingMeta()"
+            >
+              {{ displayDate(d) }}
+            </button>
+          }
+        </div>
+      </div>
+    }
   </form>
 
   <div class="kpis">

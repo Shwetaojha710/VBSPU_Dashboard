@@ -125,6 +125,12 @@ export class TopCentreMeetingWiseComponent implements OnInit {
     };
   });
 
+  protected readonly dateMin = computed(() => this.dates()[0] || '');
+  protected readonly dateMax = computed(() => {
+    const list = this.dates();
+    return list.length ? list[list.length - 1] : '';
+  });
+
   ngOnInit(): void {
     this.loadFilters();
   }
@@ -133,9 +139,22 @@ export class TopCentreMeetingWiseComponent implements OnInit {
     this.loadReport();
   }
 
+  protected isExamDate(value: string): boolean {
+    return !!value && this.dates().includes(value);
+  }
+
   protected onExamDateChange(value: string): void {
-    if (this.filters.examDate === value) return;
-    this.filters.examDate = value;
+    const next = String(value || '').trim();
+    if (this.filters.examDate === next) return;
+    this.filters.examDate = next;
+    if (!next) {
+      this.centres.set([]);
+      this.rows.set([]);
+      this.summary.set({ centres: 0, totalStudents: 0, highestMeetingCount: 0 });
+      this.searched.set(false);
+      this.appliedLabel.set('');
+      return;
+    }
     this.loadReport();
   }
 

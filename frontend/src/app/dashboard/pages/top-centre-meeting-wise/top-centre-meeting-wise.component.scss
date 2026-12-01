@@ -71,6 +71,59 @@
   grid-column: span 2;
 }
 
+.field__date--exam {
+  border-color: #2563eb;
+  background: #eff6ff;
+  box-shadow: 0 0 0 1px #93c5fd;
+}
+
+.exam-dates {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px dashed #d5dbe3;
+}
+
+.exam-dates__label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.exam-dates__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.exam-date-chip {
+  border: 1px solid #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.exam-date-chip:hover:not(:disabled) {
+  background: #dbeafe;
+}
+
+.exam-date-chip--active {
+  border-color: #1d4ed8;
+  background: #1d4ed8;
+  color: #fff;
+}
+
+.exam-date-chip:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .filters__actions {
   display: flex;
   flex-wrap: wrap;
