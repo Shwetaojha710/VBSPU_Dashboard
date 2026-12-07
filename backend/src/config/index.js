@@ -21,6 +21,15 @@ module.exports = {
     password: process.env.DB2_PASSWORD,
     encrypt: process.env.DB2_ENCRYPT === 'true',
   },
+  /** Remuneration summary / approval (same host as DB2, database PU_2027). */
+  db3: {
+    server: process.env.DB3_HOST || process.env.DB2_HOST,
+    port: Number(process.env.DB3_PORT || process.env.DB2_PORT) || 1433,
+    database: process.env.DB3_NAME || 'PU_2027',
+    user: process.env.DB3_USER || process.env.DB2_USER,
+    password: process.env.DB3_PASSWORD || process.env.DB2_PASSWORD,
+    encrypt: (process.env.DB3_ENCRYPT || process.env.DB2_ENCRYPT) === 'true',
+  },
   /** How long dashboard aggregates are reused before querying the database again. */
   dashboardCacheMs: Number(process.env.DASHBOARD_CACHE_SECONDS || 1800) * 1000,
   /** Public origin for `~/Content/...` evaluator uploads (photo, sign, aadhar, …). */

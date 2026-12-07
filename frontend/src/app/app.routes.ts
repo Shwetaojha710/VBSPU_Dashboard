@@ -11,6 +11,7 @@ import { ExamRemunerationComponent } from './dashboard/pages/exam-remuneration/e
 import { CopyScanStatusComponent } from './dashboard/pages/copy-scan-status/copy-scan-status.component';
 import { AttendanceVerificationSummaryComponent } from './dashboard/pages/attendance-verification-summary/attendance-verification-summary.component';
 import { TopCentreMeetingWiseComponent } from './dashboard/pages/top-centre-meeting-wise/top-centre-meeting-wise.component';
+import { RemunerationSummaryComponent } from './dashboard/pages/remuneration-summary/remuneration-summary.component';
 import { OverviewComponent } from './dashboard/pages/overview/overview.component';
 import { SectionComponent } from './dashboard/pages/section/section.component';
 
@@ -62,6 +63,11 @@ export const routes: Routes = [
         path: 'top-centre-meeting-wise',
         component: TopCentreMeetingWiseComponent,
         title: 'Top Centres Meeting Wise – VBSPU Dashboard'
+      },
+      {
+        path: 'remuneration-summary',
+        component: RemunerationSummaryComponent,
+        title: 'Remuneration Summary – VBSPU Dashboard'
       },
       { path: ':section', component: SectionComponent, title: 'VBSPU VC Dashboard' }
     ]

@@ -1,0 +1,182 @@
+<section class="page" aria-label="Remuneration summary">
+  <a class="page__link" routerLink="/">← Back to Overview</a>
+
+  <div class="page__header">
+    <div>
+      <h1 class="page__title">{{ pageTitle() }}</h1>
+      <p class="page__subtitle">{{ pageSubtitle() }}</p>
+    </div>
+    <div class="page__actions">
+      <button
+        type="button"
+        class="btn btn--ghost"
+        [class.btn--active]="view() === 'approval'"
+        (click)="setView('approval')"
+      >
+        Approval List
+      </button>
+      <button
+        type="button"
+        class="btn btn--ghost"
+        [class.btn--active]="view() === 'twf-it'"
+        (click)="setView('twf-it')"
+      >
+        TWF &amp; IT Report
+      </button>
+      <button
+        type="button"
+        class="btn btn--ghost"
+        [class.btn--active]="view() === 'bank-payment'"
+        (click)="setView('bank-payment')"
+      >
+        Bank Payment List
+      </button>
+    </div>
+  </div>
+
+  <div class="kpis">
+    <article class="kpi">
+      <span class="kpi__label">Approved Examiners</span>
+      <strong class="kpi__value">{{ filteredSummary().approvedExaminers | number }}</strong>
+    </article>
+    <article class="kpi">
+      <span class="kpi__label">Gross Amount (Rs)</span>
+      <strong class="kpi__value">{{ filteredSummary().grossAmount | number: '1.2-2' }}</strong>
+    </article>
+    <article class="kpi">
+      <span class="kpi__label">TDS (Rs)</span>
+      <strong class="kpi__value">{{ filteredSummary().tds | number: '1.2-2' }}</strong>
+    </article>
+    <article class="kpi">
+      <span class="kpi__label">Net Amount (Rs)</span>
+      <strong class="kpi__value">{{ filteredSummary().netAmount | number: '1.2-2' }}</strong>
+    </article>
+  </div>
+
+  <form class="filters" (ngSubmit)="search()">
+    <label class="field field--wide">
+      <span>Subject</span>
+      <select name="subject" [(ngModel)]="filters.subject" [disabled]="loadingFilters()">
+        <option value="">-- All Subjects --</option>
+        @for (s of subjects(); track s) {
+          <option [value]="s">{{ s }}</option>
+        }
+      </select>
+    </label>
+
+    <label class="field">
+      <span>Nature of Appointment</span>
+      <select name="nature" [(ngModel)]="filters.nature" [disabled]="loadingFilters()">
+        <option value="">-- All --</option>
+        @for (n of natures(); track n) {
+          <option [value]="n">{{ n }}</option>
+        }
+      </select>
+    </label>
+
+    <label class="field">
+      <span>Evl Code</span>
+      <input
+        type="text"
+        name="evlCode"
+        [(ngModel)]="filters.evlCode"
+        placeholder="Optional"
+        autocomplete="off"
+      />
+    </label>
+
+    <label class="field">
+      <span>Approved From</span>
+      <input type="date" name="approvedFrom" [(ngModel)]="filters.approvedFrom" />
+    </label>
+
+    <label class="field">
+      <span>Approved To</span>
+      <input type="date" name="approvedTo" [(ngModel)]="filters.approvedTo" />
+    </label>
+
+    <label class="field field--search">
+      <span>Search</span>
+      <input
+        type="text"
+        name="tableSearch"
+        [value]="searchQuery()"
+        (input)="onSearchChange($any($event.target).value)"
+        placeholder="Search any column…"
+        autocomplete="off"
+        spellcheck="false"
+      />
+    </label>
+
+    <div class="filters__actions">
+      <button type="submit" class="btn btn--search" [disabled]="loading() || loadingFilters()">Search</button>
+      <button type="button" class="btn btn--reset" (click)="reset()" [disabled]="loading()" title="Reset">
+        Reset
+      </button>
+      <button type="button" class="btn btn--excel" (click)="exportExcel()" [disabled]="!filteredRows().length">
+        Export
+      </button>
+    </div>
+  </form>
+
+  @if (error()) {
+    <p class="page__error" role="alert">{{ error() }}</p>
+  }
+
+  @if (loading() || loadingFilters()) {
+    <p class="page__text">Loading remuneration summary…</p>
+  } @else if (!filteredRows().length) {
+    <div class="empty-state" role="status">
+      <div class="empty-state__icon" aria-hidden="true">📄</div>
+      <p class="empty-state__text">{{ emptyMessage() }}</p>
+    </div>
+  } @else {
+    <div class="table-wrap">
+      <table class="grid">
+        <thead>
+          <tr>
+            <th>Evl Code</th>
+            <th>Examiner Name</th>
+            <th>Subject</th>
+            <th>College</th>
+            @if (view() === 'approval' || view() === 'twf-it') {
+              <th>Status</th>
+            }
+            <th>Voucher No</th>
+            <th>Gross</th>
+            <th>TDS</th>
+            @if (view() !== 'summary') {
+              <th>TWF</th>
+            }
+            <th>Net</th>
+            <th>Approved On</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of filteredRows(); track (row.evlCode || '') + '-' + (row.voucherNo || '') + '-' + (row.status || '')) {
+            <tr>
+              <td>{{ row.evlCode || '—' }}</td>
+              <td>{{ row.examinerName || '—' }}</td>
+              <td>{{ row.subject || '—' }}</td>
+              <td>{{ row.college || '—' }}</td>
+              @if (view() === 'approval' || view() === 'twf-it') {
+                <td>
+                  <span class="status" [attr.data-status]="row.status">{{ statusLabel(row.status) }}</span>
+                </td>
+              }
+              <td>{{ row.voucherNo || '—' }}</td>
+              <td class="num">{{ row.grossAmount | number: '1.2-2' }}</td>
+              <td class="num">{{ row.tds | number: '1.2-2' }}</td>
+              @if (view() !== 'summary') {
+                <td class="num">{{ (row.twf || 0) | number: '1.2-2' }}</td>
+              }
+              <td class="num">{{ row.netAmount | number: '1.2-2' }}</td>
+              <td>{{ row.approvedOnDisplay || row.approvedOn || '—' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <p class="page__meta">Showing {{ filteredRows().length | number }} record{{ filteredRows().length === 1 ? '' : 's' }}</p>
+  }
+</section>

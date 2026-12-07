@@ -31,5 +31,7 @@ router.get('/attendance-verification-summary/filters', dashboardController.getAt
 router.get('/attendance-verification-summary', dashboardController.getAttendanceVerificationSummary);
 router.get('/top-centre-meeting-wise/filters', dashboardController.getTopCentreMeetingWiseFilters);
 router.get('/top-centre-meeting-wise', dashboardController.getTopCentreMeetingWise);
+router.get('/remuneration-summary/filters', dashboardController.getRemunerationSummaryFilters);
+router.get('/remuneration-summary', dashboardController.getRemunerationSummary);
 
 module.exports = router;

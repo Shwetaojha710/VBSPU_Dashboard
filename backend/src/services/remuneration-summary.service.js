@@ -1,0 +1,297 @@
+const { getPool3, sql } = require('../config/db');
+
+/**
+ * Remuneration Summary (PU_2027) — approved remuneration records.
+ * Uses GetExaminerRenumerationReport + tbl_ExaminerRemunerationApproval /
+ * Proc_ExaminerPaymentList. Portal: Remuneration Summary.
+ */
+
+const clean = (value) => {
+  if (value == null) return null;
+  const s = String(value).replace(/^[`'\s]+|[`'\s]+$/g, '').trim();
+  return s || null;
+};
+
+const num = (value) => {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
+};
+
+const formatDate = (value) => {
+  if (!value) return null;
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) return value.slice(0, 10);
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return null;
+  const ist = new Date(d.getTime() + 330 * 60 * 1000);
+  return ist.toISOString().slice(0, 10);
+};
+
+const displayDate = (value) => {
+  const iso = formatDate(value);
+  if (!iso) return null;
+  const [y, m, d] = iso.split('-');
+  return `${d}/${m}/${y}`;
+};
+
+const getFilters = async () => {
+  const pool = await getPool3();
+  const [subjects, natures] = await Promise.all([
+    pool.request().query(`
+      SELECT DISTINCT LTRIM(RTRIM(Subject)) AS subject
+      FROM dbo.PU_Evaluators_Final WITH (NOLOCK)
+      WHERE NULLIF(LTRIM(RTRIM(Subject)), '') IS NOT NULL
+        AND LTRIM(RTRIM(Subject)) <> '-'
+      ORDER BY subject
+    `),
+    pool.request().query(`
+      SELECT DISTINCT LTRIM(RTRIM(NatureCollege)) AS nature
+      FROM dbo.PU_Evaluators_Final WITH (NOLOCK)
+      WHERE NULLIF(LTRIM(RTRIM(NatureCollege)), '') IS NOT NULL
+        AND LEN(LTRIM(RTRIM(NatureCollege))) <= 80
+      ORDER BY nature
+    `),
+  ]);
+
+  return {
+    subjects: (subjects.recordset || []).map((r) => clean(r.subject)).filter(Boolean),
+    natures: (natures.recordset || []).map((r) => clean(r.nature)).filter(Boolean),
+    database: 'PU_2027',
+  };
+};
+
+const loadReportMap = async (pool, { examinerCode, subject, nature }) => {
+  const result = await pool
+    .request()
+    .input('ExaminerCode', sql.VarChar(20), examinerCode || null)
+    .input('SubjectId', sql.VarChar(600), subject || null)
+    .input('NatureCollege', sql.VarChar(300), nature || null)
+    .execute('dbo.GetExaminerRenumerationReport');
+
+  const map = new Map();
+  for (const r of result.recordset || []) {
+    const code = clean(r.EVL_Code);
+    if (!code) continue;
+    const remUg = num(r.RenumerationUG);
+    const remPg = num(r.RenumerationPG);
+    const da = num(r.DA);
+    const ta = num(r.TravelingAllowance);
+    const paperSetter = num(r.PaperSetter);
+    map.set(code.toUpperCase(), {
+      evlCode: code,
+      examinerName: clean(r.tname),
+      examinerCollege: clean(r.ExaminerCollege),
+      natureOfAppointment: clean(r.NatureCollege),
+      subject: clean(r.Subject),
+      bankAccNo: clean(r.BankAcno)?.replace(/^[`']+/, '') || null,
+      ifsc: clean(r.IFSC),
+      totalCopiesUg: num(r.TotalCopiesUG),
+      totalCopiesPg: num(r.TotalCopiesPG),
+      returnCopies: num(r.ReturnCopies),
+      remunerationUg: remUg,
+      remunerationPg: remPg,
+      da,
+      ta,
+      paperSetter,
+      computedGross: remUg + remPg + da + ta + paperSetter,
+    });
+  }
+  return map;
+};
+
+const loadApprovalRows = async (pool) => {
+  const result = await pool.request().execute('dbo.Proc_GetExaminerRemunerationApproval');
+  return (result.recordset || []).map((r) => ({
+    evaluatorCode: clean(r.EvaluatorCode),
+    status: clean(r.Status),
+    remark: clean(r.Remark),
+    voucherNo: clean(r.VoucherNo),
+    da: num(r.DA),
+    ta: num(r.TA),
+    grossAmount: num(r.GrossAmount),
+    tds: num(r.TDS),
+    twf: num(r.TWF),
+    netAmount: num(r.NetAmount),
+    twfWaived: Boolean(r.TWFWaived),
+    twfApplied: Boolean(r.TWFApplied),
+    tdsWaived: Boolean(r.TDSWaived),
+    tdsApplied: Boolean(r.TDSApplied),
+    approvedOn: formatDate(r.ApprovedOn),
+    approvedOnDisplay: displayDate(r.ApprovedOn),
+  }));
+};
+
+const loadPaymentList = async (pool, { fromDate, toDate, evaluatorCode }) => {
+  const result = await pool
+    .request()
+    .input('FromDate', sql.Date, fromDate || null)
+    .input('ToDate', sql.Date, toDate || null)
+    .input('EvaluatorCode', sql.VarChar(50), evaluatorCode || null)
+    .execute('dbo.Proc_ExaminerPaymentList');
+
+  return (result.recordset || []).map((r) => ({
+    evlCode: clean(r.EvaluatorCode),
+    examinerName: clean(r.ExaminerName),
+    subject: clean(r.Subject),
+    college: clean(r.College),
+    panNo: clean(r.PanNo),
+    bankName: clean(r.BankName),
+    bankBranch: clean(r.BankBranch),
+    bankAccNo: clean(r.BankAcNo),
+    ifsc: clean(r.IFSC),
+    voucherNo: clean(r.VoucherNo),
+    grossAmount: num(r.GrossAmount),
+    tds: num(r.IT),
+    twf: num(r.TWF),
+    da: num(r.DA),
+    ta: num(r.TA),
+    netAmount: num(r.NetAmount),
+    approvedOn: formatDate(r.EntryDate),
+    approvedOnDisplay: displayDate(r.EntryDate),
+    createdBy: clean(r.CreatedBy),
+    status: 'A',
+  }));
+};
+
+const matchesText = (row, subject, nature) => {
+  if (subject && String(row.subject || '').toLowerCase() !== subject.toLowerCase()) return false;
+  if (nature) {
+    const rowNature = String(row.natureOfAppointment || row.nature || '').toLowerCase();
+    if (rowNature !== nature.toLowerCase()) return false;
+  }
+  return true;
+};
+
+const buildSummary = (rows) => ({
+  approvedExaminers: rows.length,
+  grossAmount: rows.reduce((n, r) => n + num(r.grossAmount), 0),
+  tds: rows.reduce((n, r) => n + num(r.tds), 0),
+  netAmount: rows.reduce((n, r) => n + num(r.netAmount), 0),
+});
+
+/**
+ * @param {'summary'|'approval'|'twf-it'|'bank-payment'} view
+ */
+const getReport = async (filters = {}) => {
+  const view = String(filters.view || 'summary').toLowerCase();
+  const subject = clean(filters.subject);
+  const nature = clean(filters.nature);
+  const examinerCode = clean(filters.examinerCode || filters.evlCode);
+  const fromDate = formatDate(filters.approvedFrom || filters.fromDate);
+  const toDate = formatDate(filters.approvedTo || filters.toDate);
+
+  const pool = await getPool3();
+
+  if (view === 'bank-payment' || view === 'summary') {
+    let rows = await loadPaymentList(pool, { fromDate, toDate, evaluatorCode: examinerCode });
+    if (subject) {
+      rows = rows.filter((r) => String(r.subject || '').toLowerCase() === subject.toLowerCase());
+    }
+    // Payment list has no nature column — enrich from report when nature filter set.
+    if (nature) {
+      const reportMap = await loadReportMap(pool, { examinerCode, subject, nature: null });
+      rows = rows
+        .map((r) => {
+          const extra = reportMap.get(String(r.evlCode || '').toUpperCase());
+          return { ...r, natureOfAppointment: extra?.natureOfAppointment || null };
+        })
+        .filter((r) => matchesText(r, null, nature));
+    }
+    const summary = buildSummary(rows);
+    return {
+      view: view === 'bank-payment' ? 'bank-payment' : 'summary',
+      filters: { subject, nature, examinerCode, approvedFrom: fromDate, approvedTo: toDate },
+      summary,
+      rows,
+      emptyMessage: 'No approved record found.',
+    };
+  }
+
+  // Approval list / TWF & IT — pending + approved/declined with amounts
+  const [reportMap, approvals] = await Promise.all([
+    loadReportMap(pool, { examinerCode, subject, nature }),
+    loadApprovalRows(pool),
+  ]);
+
+  let rows = [];
+  for (const a of approvals) {
+    if (!a.evaluatorCode) continue;
+    if (view === 'approval' && !['S', 'A', 'D', 'C'].includes(a.status)) continue;
+    if (view === 'twf-it' && !['S', 'A'].includes(a.status)) continue;
+
+    if (fromDate || toDate) {
+      // For pending (no ApprovedOn), use no date filter unless approved.
+      if (a.status === 'A') {
+        if (fromDate && (!a.approvedOn || a.approvedOn < fromDate)) continue;
+        if (toDate && (!a.approvedOn || a.approvedOn > toDate)) continue;
+      } else if (view === 'summary') {
+        continue;
+      }
+    }
+
+    const rep = reportMap.get(a.evaluatorCode.toUpperCase());
+    if ((subject || nature || examinerCode) && !rep) {
+      // SP already filtered; skip approvals without matching report row
+      if (subject || nature) continue;
+      if (examinerCode && a.evaluatorCode.toUpperCase() !== examinerCode.toUpperCase()) continue;
+    }
+    if (rep && !matchesText(rep, subject, nature)) continue;
+    if (examinerCode && a.evaluatorCode.toUpperCase() !== examinerCode.toUpperCase()) continue;
+
+    const gross = a.grossAmount || rep?.computedGross || 0;
+    const tds = a.tds || 0;
+    const twf = a.twf || 0;
+    const net = a.netAmount || gross - tds;
+    rows.push({
+      evlCode: a.evaluatorCode,
+      examinerName: rep?.examinerName || null,
+      subject: rep?.subject || null,
+      college: rep?.examinerCollege || null,
+      natureOfAppointment: rep?.natureOfAppointment || null,
+      bankAccNo: rep?.bankAccNo || null,
+      ifsc: rep?.ifsc || null,
+      voucherNo: a.voucherNo,
+      status: a.status,
+      remark: a.remark,
+      da: a.da || rep?.da || 0,
+      ta: a.ta || rep?.ta || 0,
+      paperSetter: rep?.paperSetter || 0,
+      remunerationUg: rep?.remunerationUg || 0,
+      remunerationPg: rep?.remunerationPg || 0,
+      totalCopiesUg: rep?.totalCopiesUg || 0,
+      totalCopiesPg: rep?.totalCopiesPg || 0,
+      grossAmount: gross,
+      tds,
+      twf,
+      netAmount: net,
+      twfWaived: a.twfWaived,
+      twfApplied: a.twfApplied,
+      tdsWaived: a.tdsWaived,
+      tdsApplied: a.tdsApplied,
+      approvedOn: a.approvedOn,
+      approvedOnDisplay: a.approvedOnDisplay,
+    });
+  }
+
+  rows.sort((a, b) => String(a.examinerName || '').localeCompare(String(b.examinerName || ''))
+    || String(a.evlCode || '').localeCompare(String(b.evlCode || '')));
+
+  const summaryRows = view === 'twf-it' ? rows.filter((r) => r.status === 'A' || r.status === 'S') : rows;
+  const summary = buildSummary(
+    view === 'approval' ? rows.filter((r) => r.status === 'A') : summaryRows.filter((r) => r.status === 'A')
+  );
+
+  return {
+    view,
+    filters: { subject, nature, examinerCode, approvedFrom: fromDate, approvedTo: toDate },
+    summary,
+    rows,
+    emptyMessage:
+      view === 'approval'
+        ? 'No approval records found.'
+        : view === 'twf-it'
+          ? 'No TWF / IT records found.'
+          : 'No approved record found.',
+  };
+};
+
+module.exports = { getFilters, getReport };

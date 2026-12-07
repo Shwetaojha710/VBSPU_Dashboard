@@ -90,6 +90,11 @@
       "icon": "clipboard-list"
     },
     {
+      "label": "Remuneration Summary",
+      "path": "remuneration-summary",
+      "icon": "clipboard-list"
+    },
+    {
       "label": "Copy Scan Status",
       "path": "copy-scan-status",
       "icon": "clipboard-list"

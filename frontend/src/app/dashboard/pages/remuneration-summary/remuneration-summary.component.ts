@@ -1,0 +1,310 @@
+import { DecimalPipe } from '@angular/common';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { environment } from '../../../../environments/environment';
+
+type SummaryView = 'summary' | 'approval' | 'twf-it' | 'bank-payment';
+
+interface SummaryKpis {
+  approvedExaminers: number;
+  grossAmount: number;
+  tds: number;
+  netAmount: number;
+}
+
+interface SummaryRow {
+  evlCode: string | null;
+  examinerName: string | null;
+  subject: string | null;
+  college: string | null;
+  natureOfAppointment?: string | null;
+  panNo?: string | null;
+  bankName?: string | null;
+  bankBranch?: string | null;
+  bankAccNo?: string | null;
+  ifsc?: string | null;
+  voucherNo?: string | null;
+  status?: string | null;
+  remark?: string | null;
+  da?: number;
+  ta?: number;
+  paperSetter?: number;
+  remunerationUg?: number;
+  remunerationPg?: number;
+  totalCopiesUg?: number;
+  totalCopiesPg?: number;
+  grossAmount: number;
+  tds: number;
+  twf?: number;
+  netAmount: number;
+  twfWaived?: boolean;
+  twfApplied?: boolean;
+  tdsWaived?: boolean;
+  tdsApplied?: boolean;
+  approvedOn?: string | null;
+  approvedOnDisplay?: string | null;
+  createdBy?: string | null;
+}
+
+interface ReportResponse {
+  view: SummaryView;
+  summary: SummaryKpis;
+  rows: SummaryRow[];
+  emptyMessage?: string;
+}
+
+interface FiltersResponse {
+  subjects: string[];
+  natures: string[];
+}
+
+/** Remuneration Summary — PU_2027 approved remuneration (portal mirror). */
+@Component({
+  selector: 'app-remuneration-summary',
+  imports: [RouterLink, FormsModule, DecimalPipe],
+  templateUrl: './remuneration-summary.component.html',
+  styleUrl: './remuneration-summary.component.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush
+})
+export class RemunerationSummaryComponent implements OnInit {
+  private readonly http = inject(HttpClient);
+
+  protected readonly subjects = signal<string[]>([]);
+  protected readonly natures = signal<string[]>([]);
+  protected readonly rows = signal<SummaryRow[]>([]);
+  protected readonly summary = signal<SummaryKpis>({
+    approvedExaminers: 0,
+    grossAmount: 0,
+    tds: 0,
+    netAmount: 0
+  });
+  protected readonly view = signal<SummaryView>('summary');
+  protected readonly emptyMessage = signal('No approved record found.');
+  protected readonly loadingFilters = signal(true);
+  protected readonly loading = signal(false);
+  protected readonly error = signal('');
+  protected readonly searchQuery = signal('');
+
+  protected filters = {
+    subject: '',
+    nature: '',
+    evlCode: '',
+    approvedFrom: '',
+    approvedTo: ''
+  };
+
+  protected readonly filteredRows = computed(() => {
+    const q = this.searchQuery().trim().toLowerCase();
+    const list = this.rows();
+    if (!q) return list;
+    return list.filter((r) => rowMatches(r, q));
+  });
+
+  protected readonly filteredSummary = computed(() => {
+    const list = this.filteredRows().filter((r) => !r.status || r.status === 'A');
+    if (this.view() === 'approval' || this.view() === 'twf-it') {
+      const approved = list;
+      return {
+        approvedExaminers: approved.length,
+        grossAmount: approved.reduce((n, r) => n + (r.grossAmount || 0), 0),
+        tds: approved.reduce((n, r) => n + (r.tds || 0), 0),
+        netAmount: approved.reduce((n, r) => n + (r.netAmount || 0), 0)
+      };
+    }
+    const all = this.filteredRows();
+    return {
+      approvedExaminers: all.length,
+      grossAmount: all.reduce((n, r) => n + (r.grossAmount || 0), 0),
+      tds: all.reduce((n, r) => n + (r.tds || 0), 0),
+      netAmount: all.reduce((n, r) => n + (r.netAmount || 0), 0)
+    };
+  });
+
+  protected readonly pageTitle = computed(() => {
+    switch (this.view()) {
+      case 'approval':
+        return 'Approval List';
+      case 'twf-it':
+        return 'TWF & IT Report';
+      case 'bank-payment':
+        return 'Bank Payment List';
+      default:
+        return 'Remuneration Summary';
+    }
+  });
+
+  protected readonly pageSubtitle = computed(() => {
+    switch (this.view()) {
+      case 'approval':
+        return 'Examiner remuneration approval status';
+      case 'twf-it':
+        return 'TWF and income-tax (IT / TDS) applied on remuneration';
+      case 'bank-payment':
+        return 'Bank payment list of approved remuneration';
+      default:
+        return 'Summary of approved remuneration records';
+    }
+  });
+
+  ngOnInit(): void {
+    this.http
+      .get<FiltersResponse>(`${environment.apiUrl}/dashboard/remuneration-summary/filters`)
+      .subscribe({
+        next: (res) => {
+          this.subjects.set(res.subjects ?? []);
+          this.natures.set(res.natures ?? []);
+          this.loadingFilters.set(false);
+          this.search();
+        },
+        error: () => {
+          this.loadingFilters.set(false);
+          this.error.set('Could not load filter options. Is the API running?');
+        }
+      });
+  }
+
+  protected setView(next: SummaryView): void {
+    if (this.view() === next) {
+      this.search();
+      return;
+    }
+    this.view.set(next);
+    this.search();
+  }
+
+  protected search(): void {
+    this.loading.set(true);
+    this.error.set('');
+    let params = new HttpParams().set('view', this.view());
+    if (this.filters.subject.trim()) params = params.set('subject', this.filters.subject.trim());
+    if (this.filters.nature.trim()) params = params.set('nature', this.filters.nature.trim());
+    if (this.filters.evlCode.trim()) params = params.set('examinerCode', this.filters.evlCode.trim());
+    if (this.filters.approvedFrom) params = params.set('approvedFrom', this.filters.approvedFrom);
+    if (this.filters.approvedTo) params = params.set('approvedTo', this.filters.approvedTo);
+
+    this.http.get<ReportResponse>(`${environment.apiUrl}/dashboard/remuneration-summary`, { params }).subscribe({
+      next: (res) => {
+        this.rows.set(res.rows ?? []);
+        this.summary.set(
+          res.summary ?? { approvedExaminers: 0, grossAmount: 0, tds: 0, netAmount: 0 }
+        );
+        this.emptyMessage.set(res.emptyMessage || 'No approved record found.');
+        this.loading.set(false);
+      },
+      error: () => {
+        this.rows.set([]);
+        this.summary.set({ approvedExaminers: 0, grossAmount: 0, tds: 0, netAmount: 0 });
+        this.loading.set(false);
+        this.error.set('Could not load remuneration summary.');
+      }
+    });
+  }
+
+  protected reset(): void {
+    this.filters = { subject: '', nature: '', evlCode: '', approvedFrom: '', approvedTo: '' };
+    this.searchQuery.set('');
+    this.error.set('');
+    this.search();
+  }
+
+  protected onSearchChange(value: string): void {
+    this.searchQuery.set(value);
+  }
+
+  protected statusLabel(status: string | null | undefined): string {
+    switch (String(status || '').toUpperCase()) {
+      case 'A':
+        return 'Approved';
+      case 'S':
+        return 'Sent';
+      case 'D':
+        return 'Declined';
+      case 'C':
+        return 'Draft';
+      default:
+        return status || '—';
+    }
+  }
+
+  protected exportExcel(): void {
+    const list = this.filteredRows();
+    if (!list.length) {
+      this.error.set('No rows to export.');
+      return;
+    }
+    this.error.set('');
+    const headers = [
+      'Evl Code',
+      'Examiner Name',
+      'Subject',
+      'College',
+      'Nature',
+      'Voucher No',
+      'Status',
+      'Gross Amount',
+      'TDS',
+      'TWF',
+      'DA',
+      'TA',
+      'Net Amount',
+      'Approved On'
+    ];
+    const lines = [
+      headers.join(','),
+      ...list.map((r) =>
+        [
+          csv(r.evlCode),
+          csv(r.examinerName),
+          csv(r.subject),
+          csv(r.college),
+          csv(r.natureOfAppointment),
+          csv(r.voucherNo),
+          csv(this.statusLabel(r.status)),
+          r.grossAmount ?? 0,
+          r.tds ?? 0,
+          r.twf ?? 0,
+          r.da ?? 0,
+          r.ta ?? 0,
+          r.netAmount ?? 0,
+          csv(r.approvedOnDisplay || r.approvedOn)
+        ].join(',')
+      )
+    ];
+    const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `remuneration-${this.view()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+}
+
+function rowMatches(r: SummaryRow, q: string): boolean {
+  const hay = [
+    r.evlCode,
+    r.examinerName,
+    r.subject,
+    r.college,
+    r.natureOfAppointment,
+    r.voucherNo,
+    r.status,
+    r.bankAccNo,
+    r.ifsc,
+    r.approvedOnDisplay,
+    r.grossAmount,
+    r.tds,
+    r.netAmount
+  ]
+    .join(' ')
+    .toLowerCase();
+  return hay.includes(q);
+}
+
+function csv(value: string | number | null | undefined): string {
+  const s = value === null || value === undefined ? '' : String(value);
+  if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}

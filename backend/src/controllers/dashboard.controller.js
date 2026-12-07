@@ -11,6 +11,7 @@ const examRemunerationService = require('../services/exam-remuneration.service')
 const copyScanStatusService = require('../services/copy-scan-status.service');
 const attendanceVerificationSummaryService = require('../services/attendance-verification-summary.service');
 const topCentreMeetingWiseService = require('../services/top-centre-meeting-wise.service');
+const remunerationSummaryService = require('../services/remuneration-summary.service');
 const ApiError = require('../utils/ApiError');
 
 const getSummary = async (req, res, next) => {
@@ -370,6 +371,33 @@ const getTopCentreMeetingWise = async (req, res, next) => {
   }
 };
 
+const getRemunerationSummaryFilters = async (req, res, next) => {
+  try {
+    res.status(200).json(await remunerationSummaryService.getFilters());
+  } catch (err) {
+    console.error('Remuneration summary filters failed:', err.message);
+    next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
+  }
+};
+
+const getRemunerationSummary = async (req, res, next) => {
+  try {
+    res.status(200).json(
+      await remunerationSummaryService.getReport({
+        view: req.query.view,
+        subject: req.query.subject,
+        nature: req.query.nature,
+        examinerCode: req.query.examinerCode || req.query.evlCode,
+        approvedFrom: req.query.approvedFrom || req.query.fromDate,
+        approvedTo: req.query.approvedTo || req.query.toDate,
+      })
+    );
+  } catch (err) {
+    console.error('Remuneration summary failed:', err.message);
+    next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
+  }
+};
+
 module.exports = {
   getSummary,
   getDetail,
@@ -399,4 +427,6 @@ module.exports = {
   getAttendanceVerificationSummary,
   getTopCentreMeetingWiseFilters,
   getTopCentreMeetingWise,
+  getRemunerationSummaryFilters,
+  getRemunerationSummary,
 };

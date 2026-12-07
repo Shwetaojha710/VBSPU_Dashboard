@@ -106,6 +106,15 @@ function keywordsForNav(label: string, path: string): string[] {
     'exam-schedule': ['schedule', 'timetable', 'paper', 'meeting'],
     'exam-attendance': ['attendance', 'centre wise', 'feed', 'not feed'],
     'exam-remuneration': ['remuneration', 'renumeration', 'examiner bill', 'da', 'ta', 'copies', 'payment'],
+    'remuneration-summary': [
+      'remuneration summary',
+      'approval list',
+      'twf',
+      'tds',
+      'bank payment',
+      'approved examiners',
+      'net amount'
+    ],
     'copy-scan-status': ['copy', 'barcode', 'flap', 'omr', 'award', 'scan', 'allotment', 'evaluation'],
     'attendance-verification-summary': [
       'attendance',

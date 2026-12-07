@@ -45,4 +45,7 @@ const getWritePool = poolFor(config.db, 'Database (write)', { readOnlyIntent: fa
 /** Second database, PU_2026: course-wise nominal rolls, marks and results (DB2_* in .env). */
 const getPool2 = poolFor(config.db2, 'Second database (DB2)');
 
-module.exports = { sql, getPool, getWritePool, getPool2 };
+/** Third database, PU_2027: examiner remuneration summary / approval (DB3_* or DB2 host). */
+const getPool3 = poolFor(config.db3, 'PU_2027 database (DB3)');
+
+module.exports = { sql, getPool, getWritePool, getPool2, getPool3 };
