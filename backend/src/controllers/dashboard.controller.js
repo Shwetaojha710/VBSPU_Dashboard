@@ -210,6 +210,7 @@ const getExamRemuneration = async (req, res, next) => {
         examinerCode: req.query.examinerCode || req.query.evlCode,
         subject: req.query.subject,
         nature: req.query.nature || req.query.natureOfAppointment,
+        year: req.query.year,
       })
     );
   } catch (err) {
@@ -227,6 +228,27 @@ const getExamRemunerationBill = async (req, res, next) => {
     }
     console.error('Exam remuneration bill failed:', err.message);
     next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
+  }
+};
+
+const updateExamRemunerationAllowance = async (req, res, next) => {
+  try {
+    res.status(200).json(
+      await examRemunerationService.updateAllowance({
+        examinerCode: req.params.examinerCode,
+        field: req.body?.field,
+        amount: req.body?.amount,
+      })
+    );
+  } catch (err) {
+    if (err.status === 400) {
+      return next(new ApiError(400, err.message));
+    }
+    if (err.status === 409) {
+      return next(new ApiError(409, err.message));
+    }
+    console.error('Exam remuneration allowance update failed:', err.message);
+    next(new ApiError(503, 'Could not update allowance'));
   }
 };
 
@@ -302,6 +324,24 @@ const getCopyScanStatusDetails = async (req, res, next) => {
   }
 };
 
+const setExamRemunerationVerified = async (req, res, next) => {
+  try {
+    res.status(200).json(
+      await examRemunerationService.setVerified({
+        examinerCode: req.params.examinerCode,
+        verified: req.body?.verified,
+        verifiedBy: req.user?.email,
+      })
+    );
+  } catch (err) {
+    if (err.status === 400) {
+      return next(new ApiError(400, err.message));
+    }
+    console.error('Exam remuneration verify failed:', err.message);
+    next(new ApiError(503, 'Could not update verification'));
+  }
+};
+
 const getTopCentreMeetingWiseFilters = async (req, res, next) => {
   try {
     res.status(200).json(await topCentreMeetingWiseService.getFilters());
@@ -350,6 +390,8 @@ module.exports = {
   getExamRemunerationFilters,
   getExamRemuneration,
   getExamRemunerationBill,
+  updateExamRemunerationAllowance,
+  setExamRemunerationVerified,
   getCopyScanStatusFilters,
   getCopyScanStatus,
   getCopyScanStatusDetails,
