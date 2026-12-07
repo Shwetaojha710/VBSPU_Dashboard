@@ -1,0 +1,25 @@
+# Run Jenkins locally / on a VM (does NOT replace GitHub Actions).
+# Usage (from this folder):
+#   docker compose up -d
+# Then open http://localhost:8080
+#
+# First-time password:
+#   docker compose exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword
+
+services:
+  jenkins:
+    build: .
+    image: vbspu-jenkins:lts
+    container_name: vbspu-jenkins
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+      - "50000:50000"
+    environment:
+      JAVA_OPTS: "-Djenkins.install.runSetupWizard=true"
+      TZ: Asia/Kolkata
+    volumes:
+      - jenkins_home:/var/jenkins_home
+
+volumes:
+  jenkins_home:
