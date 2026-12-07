@@ -3,20 +3,6 @@
   <h1 class="page__title">Examiner Remuneration Report</h1>
 
   <form class="filters" (ngSubmit)="search()">
-    <label class="field">
-      <span>Year</span>
-      <select
-        name="year"
-        [(ngModel)]="filters.year"
-        (ngModelChange)="search()"
-        [disabled]="loadingFilters()"
-        required
-      >
-        @for (y of years(); track y) {
-          <option [value]="y">{{ y }}</option>
-        }
-      </select>
-    </label>
     <label class="field field--wide">
       <span>Subject</span>
       <select
@@ -102,7 +88,6 @@
             <th rowspan="2">TA</th>
             <th rowspan="2">Paper Setter</th>
             <th rowspan="2">Grand Total</th>
-            <th rowspan="2">Status</th>
             <th rowspan="2">Action</th>
           </tr>
           <tr>
@@ -114,7 +99,7 @@
         </thead>
         <tbody>
           @for (row of pagedRows(); track row.evlCode + '-' + (row.subject || '') + '-' + $index) {
-            <tr [class.row--verified]="row.verified">
+            <tr>
               <td>{{ row.examinerName || '—' }}</td>
               <td>{{ row.examinerCollege || '—' }}</td>
               <td>{{ row.natureOfAppointment || '—' }}</td>
@@ -125,73 +110,19 @@
               <td class="num">{{ row.totalCopiesPg }}</td>
               <td class="num">{{ row.remunerationUg }}</td>
               <td class="num">{{ row.remunerationPg }}</td>
-              <td class="cell-edit">
-                <span class="num">{{ row.da }}</span>
-                @if (row.canEdit) {
-                  <button
-                    type="button"
-                    class="btn btn--edit"
-                    title="Update DA"
-                    (click)="editAllowance(row, 'da')"
-                    [disabled]="isSaving(row, 'da')"
-                  >
-                    Edit
-                  </button>
-                }
-              </td>
-              <td class="cell-edit">
-                <span class="num">{{ row.ta }}</span>
-                @if (row.canEdit) {
-                  <button
-                    type="button"
-                    class="btn btn--edit"
-                    title="Update TA"
-                    (click)="editAllowance(row, 'ta')"
-                    [disabled]="isSaving(row, 'ta')"
-                  >
-                    Edit
-                  </button>
-                }
-              </td>
-              <td class="cell-edit">
-                <span class="num">{{ row.paperSetter }}</span>
-                @if (row.canEdit) {
-                  <button
-                    type="button"
-                    class="btn btn--edit"
-                    title="Update Paper Setter"
-                    (click)="editAllowance(row, 'paperSetter')"
-                    [disabled]="isSaving(row, 'paperSetter')"
-                  >
-                    Edit
-                  </button>
-                }
-              </td>
+              <td class="num">{{ row.da }}</td>
+              <td class="num">{{ row.ta }}</td>
+              <td class="num">{{ row.paperSetter }}</td>
               <td class="num"><strong>{{ row.grandTotal | number: '1.2-2' }}</strong></td>
-              <td>
-                <span class="badge" [class.badge--ok]="row.verified" [class.badge--pending]="!row.verified">
-                  {{ row.verified ? 'Verified' : 'Unverified' }}
-                </span>
-              </td>
               <td class="actions">
                 <button type="button" class="btn btn--view" (click)="viewBill(row)" [disabled]="!row.evlCode">
                   View Bill Details
-                </button>
-                <button
-                  type="button"
-                  class="btn"
-                  [class.btn--verify]="!row.verified"
-                  [class.btn--unverify]="row.verified"
-                  (click)="toggleVerified(row)"
-                  [disabled]="!row.evlCode || isSaving(row, 'verify')"
-                >
-                  {{ row.verified ? 'Unverify' : 'Verify' }}
                 </button>
               </td>
             </tr>
           } @empty {
             <tr>
-              <td colspan="16" class="empty">No examiners found for these filters.</td>
+              <td colspan="15" class="empty">No examiners found for these filters.</td>
             </tr>
           }
         </tbody>

@@ -21,8 +21,6 @@ router.get('/exam-attendance/dates', dashboardController.getExamAttendanceDates)
 router.get('/exam-attendance', dashboardController.getExamAttendance);
 router.get('/exam-remuneration/filters', dashboardController.getExamRemunerationFilters);
 router.get('/exam-remuneration/:examinerCode/bill', dashboardController.getExamRemunerationBill);
-router.post('/exam-remuneration/:examinerCode/allowance', dashboardController.updateExamRemunerationAllowance);
-router.post('/exam-remuneration/:examinerCode/verify', dashboardController.setExamRemunerationVerified);
 router.get('/exam-remuneration', dashboardController.getExamRemuneration);
 router.get('/copy-scan-status/filters', dashboardController.getCopyScanStatusFilters);
 router.get('/copy-scan-status/details', dashboardController.getCopyScanStatusDetails);

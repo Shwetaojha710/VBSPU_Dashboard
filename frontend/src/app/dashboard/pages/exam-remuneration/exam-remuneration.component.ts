@@ -22,11 +22,7 @@ interface RemunerationRow {
   ta: number;
   paperSetter: number;
   grandTotal: number;
-  verified: boolean;
-  canEdit: boolean;
 }
-
-type AllowanceField = 'da' | 'ta' | 'paperSetter';
 
 interface BillLot {
   lotNo: string | null;
@@ -83,8 +79,6 @@ interface BillDetails {
     grandTotal: number;
   };
   totalAmount: number;
-  verified?: boolean;
-  canEdit?: boolean;
 }
 
 /** Examiner Remuneration Report — same SP data as vbspuresult Admin report (select-only). */
@@ -100,7 +94,6 @@ export class ExamRemunerationComponent implements OnInit {
 
   protected readonly subjects = signal<string[]>([]);
   protected readonly natures = signal<string[]>([]);
-  protected readonly years = signal<string[]>([]);
   protected readonly rows = signal<RemunerationRow[]>([]);
   protected readonly searchQuery = signal('');
   protected readonly page = signal(1);
@@ -111,10 +104,8 @@ export class ExamRemunerationComponent implements OnInit {
   protected readonly bill = signal<BillDetails | null>(null);
   protected readonly billLoading = signal(false);
   protected readonly billError = signal('');
-  protected readonly savingKey = signal('');
 
   protected filters = {
-    year: String(new Date().getFullYear()),
     subject: '',
     nature: '',
     evlCode: ''
@@ -151,18 +142,11 @@ export class ExamRemunerationComponent implements OnInit {
 
   ngOnInit(): void {
     this.http
-      .get<{ subjects: string[]; natures: string[]; years: string[]; defaultYear?: string }>(
-        `${environment.apiUrl}/dashboard/exam-remuneration/filters`
-      )
+      .get<{ subjects: string[]; natures: string[] }>(`${environment.apiUrl}/dashboard/exam-remuneration/filters`)
       .subscribe({
         next: (res) => {
           this.subjects.set(res.subjects ?? []);
           this.natures.set(res.natures ?? []);
-          this.years.set(res.years ?? []);
-          const current = String(res.defaultYear || new Date().getFullYear());
-          if (!this.filters.year || !res.years?.includes(this.filters.year)) {
-            this.filters.year = res.years?.includes(current) ? current : res.years?.[0] || current;
-          }
           this.loadingFilters.set(false);
           this.search();
         },
@@ -178,7 +162,6 @@ export class ExamRemunerationComponent implements OnInit {
     this.error.set('');
     this.page.set(1);
     let params = new HttpParams();
-    if (this.filters.year.trim()) params = params.set('year', this.filters.year.trim());
     if (this.filters.subject.trim()) params = params.set('subject', this.filters.subject.trim());
     if (this.filters.nature.trim()) params = params.set('nature', this.filters.nature.trim());
     if (this.filters.evlCode.trim()) params = params.set('examinerCode', this.filters.evlCode.trim());
@@ -200,9 +183,7 @@ export class ExamRemunerationComponent implements OnInit {
   }
 
   protected reset(): void {
-    const current = String(new Date().getFullYear());
-    const year = this.years().includes(current) ? current : this.years()[0] || current;
-    this.filters = { year, subject: '', nature: '', evlCode: '' };
+    this.filters = { subject: '', nature: '', evlCode: '' };
     this.searchQuery.set('');
     this.search();
   }
@@ -249,8 +230,7 @@ export class ExamRemunerationComponent implements OnInit {
       'DA',
       'TA',
       'Paper Setter',
-      'Grand Total',
-      'Verified'
+      'Grand Total'
     ];
     const lines = [
       headers.join(','),
@@ -270,8 +250,7 @@ export class ExamRemunerationComponent implements OnInit {
           r.da,
           r.ta,
           r.paperSetter,
-          r.grandTotal,
-          r.verified ? 'Yes' : 'No'
+          r.grandTotal
         ].join(',')
       )
     ];
@@ -341,83 +320,6 @@ export class ExamRemunerationComponent implements OnInit {
     }, 300);
   }
 
-  protected editAllowance(row: RemunerationRow, field: AllowanceField): void {
-    if (!row.evlCode || !row.canEdit) {
-      this.error.set(row.verified ? 'Verified — unverify to edit.' : 'Missing evaluator code.');
-      return;
-    }
-    const labels: Record<AllowanceField, string> = {
-      da: 'DA',
-      ta: 'TA',
-      paperSetter: 'Paper Setter'
-    };
-    const current = row[field];
-    const raw = window.prompt(`Update ${labels[field]} for ${row.evlCode}`, String(current ?? 0));
-    if (raw == null) return;
-    const amount = Number(raw);
-    if (!Number.isFinite(amount) || amount < 0) {
-      this.error.set('Enter a valid non-negative amount.');
-      return;
-    }
-
-    const key = `${row.evlCode}:${field}`;
-    this.savingKey.set(key);
-    this.error.set('');
-    this.http
-      .post<{ ok: boolean; message?: string }>(
-        `${environment.apiUrl}/dashboard/exam-remuneration/${encodeURIComponent(row.evlCode)}/allowance`,
-        { field, amount }
-      )
-      .subscribe({
-        next: () => {
-          this.rows.update((list) =>
-            list.map((item) => {
-              if (item.evlCode !== row.evlCode) return item;
-              const next = { ...item, [field]: amount };
-              next.grandTotal = next.remunerationUg + next.remunerationPg + next.da + next.ta + next.paperSetter;
-              return next;
-            })
-          );
-          this.savingKey.set('');
-        },
-        error: (err) => {
-          this.savingKey.set('');
-          this.error.set(err?.error?.message || 'Could not update allowance.');
-        }
-      });
-  }
-
-  protected toggleVerified(row: RemunerationRow): void {
-    if (!row.evlCode) return;
-    const nextVerified = !row.verified;
-    const key = `${row.evlCode}:verify`;
-    this.savingKey.set(key);
-    this.error.set('');
-    this.http
-      .post<{ ok: boolean; verified: boolean }>(
-        `${environment.apiUrl}/dashboard/exam-remuneration/${encodeURIComponent(row.evlCode)}/verify`,
-        { verified: nextVerified }
-      )
-      .subscribe({
-        next: (res) => {
-          const verified = res.verified ?? nextVerified;
-          this.rows.update((list) =>
-            list.map((item) =>
-              item.evlCode === row.evlCode ? { ...item, verified, canEdit: !verified } : item
-            )
-          );
-          this.savingKey.set('');
-        },
-        error: (err) => {
-          this.savingKey.set('');
-          this.error.set(err?.error?.message || 'Could not update verification.');
-        }
-      });
-  }
-
-  protected isSaving(row: RemunerationRow, part: string): boolean {
-    return this.savingKey() === `${row.evlCode}:${part}`;
-  }
 }
 
 function rowMatchesQuery(row: RemunerationRow, q: string): boolean {
