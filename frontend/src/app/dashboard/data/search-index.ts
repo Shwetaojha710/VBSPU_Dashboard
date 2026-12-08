@@ -132,6 +132,14 @@ function keywordsForNav(label: string, path: string): string[] {
       'student count',
       'self finance'
     ],
+    'nodal-centre-copy-count': [
+      'nodal centre',
+      'nodal center',
+      'copy count',
+      'exam date wise',
+      'copies',
+      'paper wise'
+    ],
     'ai-teaching-faculty': ['faculty', 'staff', 'teaching', 'ai'],
     'research-quality': ['research', 'quality', 'naac', 'iqac'],
     'finance-hr-campus': ['finance', 'fee', 'fees', 'hr', 'campus'],

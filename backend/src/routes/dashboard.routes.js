@@ -33,5 +33,7 @@ router.get('/top-centre-meeting-wise/filters', dashboardController.getTopCentreM
 router.get('/top-centre-meeting-wise', dashboardController.getTopCentreMeetingWise);
 router.get('/remuneration-summary/filters', dashboardController.getRemunerationSummaryFilters);
 router.get('/remuneration-summary', dashboardController.getRemunerationSummary);
+router.get('/nodal-centre-copy-count/filters', dashboardController.getNodalCentreCopyCountFilters);
+router.get('/nodal-centre-copy-count', dashboardController.getNodalCentreCopyCount);
 
 module.exports = router;

@@ -12,6 +12,7 @@ import { CopyScanStatusComponent } from './dashboard/pages/copy-scan-status/copy
 import { AttendanceVerificationSummaryComponent } from './dashboard/pages/attendance-verification-summary/attendance-verification-summary.component';
 import { TopCentreMeetingWiseComponent } from './dashboard/pages/top-centre-meeting-wise/top-centre-meeting-wise.component';
 import { RemunerationSummaryComponent } from './dashboard/pages/remuneration-summary/remuneration-summary.component';
+import { NodalCentreCopyCountComponent } from './dashboard/pages/nodal-centre-copy-count/nodal-centre-copy-count.component';
 import { OverviewComponent } from './dashboard/pages/overview/overview.component';
 import { SectionComponent } from './dashboard/pages/section/section.component';
 
@@ -68,6 +69,11 @@ export const routes: Routes = [
         path: 'remuneration-summary',
         component: RemunerationSummaryComponent,
         title: 'Remuneration Summary – VBSPU Dashboard'
+      },
+      {
+        path: 'nodal-centre-copy-count',
+        component: NodalCentreCopyCountComponent,
+        title: 'Nodal Centre Wise Copy Count – VBSPU Dashboard'
       },
       { path: ':section', component: SectionComponent, title: 'VBSPU VC Dashboard' }
     ]

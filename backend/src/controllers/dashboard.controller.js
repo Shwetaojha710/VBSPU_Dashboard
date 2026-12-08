@@ -12,6 +12,7 @@ const copyScanStatusService = require('../services/copy-scan-status.service');
 const attendanceVerificationSummaryService = require('../services/attendance-verification-summary.service');
 const topCentreMeetingWiseService = require('../services/top-centre-meeting-wise.service');
 const remunerationSummaryService = require('../services/remuneration-summary.service');
+const nodalCentreCopyCountService = require('../services/nodal-centre-copy-count.service');
 const ApiError = require('../utils/ApiError');
 
 const getSummary = async (req, res, next) => {
@@ -398,7 +399,35 @@ const getRemunerationSummary = async (req, res, next) => {
   }
 };
 
+const getNodalCentreCopyCountFilters = async (req, res, next) => {
+  try {
+    res.status(200).json(await nodalCentreCopyCountService.getFilters());
+  } catch (err) {
+    console.error('Nodal centre copy count filters failed:', err.message);
+    next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
+  }
+};
+
+const getNodalCentreCopyCount = async (req, res, next) => {
+  try {
+    res.status(200).json(
+      await nodalCentreCopyCountService.getReport({
+        examDate: req.query.examDate,
+        sessionId: req.query.sessionId,
+      })
+    );
+  } catch (err) {
+    if (err.status === 400) {
+      return next(new ApiError(400, err.message));
+    }
+    console.error('Nodal centre copy count failed:', err.message);
+    next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
+  }
+};
+
 module.exports = {
+  getNodalCentreCopyCountFilters,
+  getNodalCentreCopyCount,
   getSummary,
   getDetail,
   getExamStatus,

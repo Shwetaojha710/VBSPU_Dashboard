@@ -1,0 +1,198 @@
+<section class="page" aria-label="Nodal Centre Wise Copy Count">
+  <a class="page__link" routerLink="/">← Back to Overview</a>
+  <h1 class="page__title">Nodal Centre Wise Copy Count</h1>
+  <p class="page__date">{{ longDate(examDate()) }}</p>
+
+  <div class="filters">
+    <label class="field">
+      <span>Exam date</span>
+      <select
+        name="examDate"
+        [ngModel]="examDate()"
+        (ngModelChange)="onExamDateChange($event)"
+        [disabled]="loadingMeta() || loading()"
+      >
+        @for (d of dates(); track d) {
+          <option [value]="d">{{ displayDate(d) }}</option>
+        }
+      </select>
+    </label>
+
+    <label class="field field--wide">
+      <span>Nodal centre</span>
+      <select name="nodal" [ngModel]="nodalFilter()" (ngModelChange)="onNodalChange($event)" [disabled]="loading()">
+        <option value="">All nodal centres</option>
+        @for (n of nodalCentres(); track n.nodalCentreCode) {
+          <option [value]="n.nodalCentreCode">{{ n.nodalCentre || n.nodalCentreCode }}</option>
+        }
+      </select>
+    </label>
+
+    <label class="field field--wide">
+      <span>Search</span>
+      <input
+        type="text"
+        name="search"
+        [value]="searchQuery()"
+        (input)="onSearchChange($any($event.target).value)"
+        placeholder="Centre code, centre name, paper code, subject…"
+        autocomplete="off"
+        spellcheck="false"
+      />
+    </label>
+
+    <div class="filters__actions">
+      <button type="button" class="btn btn--ghost" (click)="toggleAll()" [disabled]="!visible().length">
+        {{ allExpanded() ? 'Collapse all' : 'Expand all' }}
+      </button>
+      <button type="button" class="btn btn--excel" (click)="exportExcel()" [disabled]="!visible().length">
+        Export to Excel
+      </button>
+      <button type="button" class="btn btn--print" (click)="print()" [disabled]="!visible().length">
+        Print
+      </button>
+    </div>
+  </div>
+
+  <div class="kpis">
+    <article class="kpi kpi--navy">
+      <span class="kpi__label">Nodal centres</span>
+      <strong class="kpi__value">{{ visibleSummary().nodalCentres | number }}</strong>
+    </article>
+    <article class="kpi kpi--blue">
+      <span class="kpi__label">Total copy count</span>
+      <strong class="kpi__value">{{ visibleSummary().totalCopies | number }}</strong>
+    </article>
+    <article class="kpi kpi--green">
+      <span class="kpi__label">Total centres</span>
+      <strong class="kpi__value">{{ visibleSummary().totalCentres | number }}</strong>
+    </article>
+    <article class="kpi kpi--amber">
+      <span class="kpi__label">Papers</span>
+      <strong class="kpi__value">{{ visibleSummary().papers | number }}</strong>
+    </article>
+  </div>
+
+  @if (error()) {
+    <p class="page__error" role="alert">{{ error() }}</p>
+  }
+
+  @if (loading() || loadingMeta()) {
+    <p class="page__text">Loading nodal centre wise copy count…</p>
+  } @else {
+    <div class="table-wrap">
+      <table class="grid">
+        <thead>
+          <tr>
+            <th class="col-sno">S.No.</th>
+            <th>Nodal Centre Code</th>
+            <th>Nodal Centre</th>
+            <th class="col-num">Total Copy Count</th>
+            <th class="col-num">Total Centre Count</th>
+            <th>Papers (PaperID-Subject- Copies)</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (n of visible(); track n.nodalCentreCode) {
+            <tr class="nodal" [class.nodal--open]="isOpen(n)" [class.nodal--unmapped]="!n.mapped">
+              <td class="col-sno">
+                <button
+                  type="button"
+                  class="caret"
+                  [attr.aria-expanded]="isOpen(n)"
+                  [attr.aria-label]="(isOpen(n) ? 'Collapse ' : 'Expand ') + (n.nodalCentre || n.nodalCentreCode)"
+                  (click)="toggle(n)"
+                >
+                  <span aria-hidden="true">{{ isOpen(n) ? '▾' : '▸' }}</span> {{ n.sno }}
+                </button>
+              </td>
+              <td class="code">{{ n.nodalCentreCode || '—' }}</td>
+              <td>{{ n.nodalCentre || '—' }}</td>
+              <td class="col-num">
+                <span class="pill pill--blue">{{ n.totalCopies | number }}</span>
+                <span class="bar" aria-hidden="true"><span class="bar__fill" [style.width.%]="barWidth(n)"></span></span>
+              </td>
+              <td class="col-num">
+                <span class="pill pill--green">{{ n.totalCentres | number }}</span>
+                <ul class="mini">
+                  @for (c of n.centres; track c.examCenterCode) {
+                    <li><b>{{ c.examCenterCode }}</b>- {{ c.copies | number }}</li>
+                  }
+                </ul>
+              </td>
+              <td>
+                <ul class="mini mini--papers">
+                  @for (p of n.papers; track p.paperCode) {
+                    <li [title]="p.paperName || ''">
+                      <b>{{ p.paperCode }}</b>-{{ p.subject }}- <span class="copies">{{ p.copies | number }}</span>
+                    </li>
+                  } @empty {
+                    <li class="muted">No paper on this date</li>
+                  }
+                </ul>
+              </td>
+            </tr>
+            @if (isOpen(n)) {
+              <tr class="detail">
+                <td colspan="6">
+                  <table class="sub">
+                    <thead>
+                      <tr>
+                        <th>Exam Centre Code</th>
+                        <th>Exam Centre</th>
+                        <th class="col-num">Colleges</th>
+                        <th class="col-num">Copies</th>
+                        <th>Papers</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (c of n.centres; track c.examCenterCode) {
+                        <tr [class.zero]="!c.copies">
+                          <td class="code">{{ c.examCenterCode }}</td>
+                          <td>{{ c.examCentre || '—' }}</td>
+                          <td class="col-num">{{ c.colleges | number }}</td>
+                          <td class="col-num"><b>{{ c.copies | number }}</b></td>
+                          <td>
+                            @for (p of c.papers; track p.paperCode) {
+                              <span class="tag" [title]="p.paperName || ''">
+                                {{ p.paperCode }} · {{ p.subject }} · <b>{{ p.copies | number }}</b>
+                              </span>
+                            } @empty {
+                              <span class="muted">—</span>
+                            }
+                          </td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </td>
+              </tr>
+            }
+          } @empty {
+            <tr>
+              <td colspan="6" class="empty">
+                @if (!searched()) {
+                  Select an exam date.
+                } @else if (searchQuery().trim() || nodalFilter()) {
+                  No nodal centre matches these filters.
+                } @else {
+                  No copies found for this exam date.
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+        @if (visible().length) {
+          <tfoot>
+            <tr class="total-row">
+              <td colspan="3" class="total-row__label">Total</td>
+              <td class="col-num total-row__value">{{ visibleSummary().totalCopies | number }}</td>
+              <td class="col-num total-row__value">{{ visibleSummary().totalCentres | number }}</td>
+              <td>{{ visibleSummary().papers | number }} papers</td>
+            </tr>
+          </tfoot>
+        }
+      </table>
+    </div>
+  }
+</section>

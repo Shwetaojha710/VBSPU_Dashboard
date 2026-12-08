@@ -110,6 +110,11 @@
       "icon": "clipboard-list"
     },
     {
+      "label": "Nodal Centre Wise Copy Count",
+      "path": "nodal-centre-copy-count",
+      "icon": "clipboard-list"
+    },
+    {
       "label": "AI Teaching & Faculty",
       "path": "ai-teaching-faculty",
       "icon": "brain",
