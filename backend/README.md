@@ -37,7 +37,7 @@ src/
 | GET    | `/api/dashboard/details/:key` | Breakdown shown on a stat card's section page (`totalStudents`, `affiliatedColleges`, `facultyAndStaff`, `pendingApprovals`, `activeGrievances`, `examsInProgress`, `passedStudents`); 404 for other keys |
 | GET    | `/api/dashboard/exam-status` | Exam status of every affiliated college this session: online (exam result declared, practical and internal marks all done) or pending with reasons |
 | GET    | `/api/dashboard/enrollment-by-type` | UG and PG students per session, for the enrollment chart |
-| GET    | `/api/dashboard/course-status` | Online/pending course counts per college (second database, PU_2026) |
+| GET    | `/api/dashboard/course-status` | Online/pending course counts per college (second database, PU_2027) |
 | GET    | `/api/dashboard/course-status/:code` | Course-wise exam status for one college: students, theory, practical and internal marks, result |
 | GET    | `/api/dashboard/exam-supervision/dates` | Distinct exam dates from schedule tables (`Ug1`/`PG1`/`UG3`/`UG5`/`Pg5`) |
 | GET    | `/api/dashboard/exam-supervision?date=YYYY-MM-DD` | Date-wise अनुश्रवण प्रपत्र by पाली — today via `ExamEnquiryDetails` SP; other dates use same SP SQL |
@@ -62,7 +62,7 @@ It asks for the password without showing it and creates `AUTH_SECRET` on first u
 
 ## Database
 
-Two SQL Servers are read: the main university database (`DB_*`) and PU_2026 (`DB2_*`), which holds course-wise nominal rolls (`STU_NOMINAL`), marks (`STUDENT_MARKS`) and results (`STUDENTRESULT*`) for the course-wise exam status.
+Two SQL Servers are read: the main university database (`DB_*`) and PU_2027 (`DB2_*`), which holds course-wise nominal rolls (`STU_NOMINAL`), marks (`STUDENT_MARKS`) and results (`STUDENTRESULT*`) for the course-wise exam status.
 
 SQL Server, configured with `DB_*` in `.env` (see `.env.example`). Only aggregate `SELECT` queries are run, over a read-only-intent connection; nothing is inserted, updated or deleted, and personal columns are never selected.
 

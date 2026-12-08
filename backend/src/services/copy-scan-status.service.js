@@ -1,7 +1,7 @@
 const { getPool2, sql } = require('../config/db');
 
 /**
- * Copy Scan / Evaluation Tracking — PU_2026 (DB2_*) read-only SELECT only.
+ * Copy Scan / Evaluation Tracking — PU_2027 (DB2_*) read-only SELECT only.
  * Never INSERT / UPDATE / DELETE.
  *
  * Tables:
@@ -28,7 +28,8 @@ const display = (value) => {
 
 const yearList = () => {
   const current = new Date().getFullYear();
-  const end = Math.max(current, 2024);
+  // Include at least through 2027 (PU_2027 / PAPER_CODE 27/).
+  const end = Math.max(current, 2027);
   const years = [];
   for (let y = end; y >= 2024; y -= 1) years.push(String(y));
   return years;
@@ -91,7 +92,7 @@ const getFilters = async () => {
   return {
     years,
     defaultYear,
-    database: 'PU_2026',
+    database: 'PU_2027',
     readOnly: true,
     levels: [
       { value: 'all', label: 'All' },
@@ -263,7 +264,7 @@ const loadPipeline = async ({ year, level }) => {
       lotCount: num(lot.lotCount),
       allotRows: num(allot.allotRows),
       awardDistinctCopies: num(award.awardRows),
-      database: 'PU_2026',
+      database: 'PU_2027',
       readOnly: true,
       source: {
         barcode: 'dbo.LOT',
@@ -777,7 +778,7 @@ const getStageDetails = async (filters = {}) => {
     pageSize,
     search,
     available: true,
-    database: 'PU_2026',
+    database: 'PU_2027',
     readOnly: true,
     ...detail,
   };

@@ -4,7 +4,7 @@ const cached = require('../utils/cached');
 const { DISTRICT_FILTER } = require('./scope');
 
 /*
- * Course-wise exam status per college, from the second database (PU_2026), for the current
+ * Course-wise exam status per college, from the second database (PU_2027), for the current
  * session. For every college + course + semester it compares the students on the nominal roll
  * (STU_NOMINAL) with those who have theory, practical and internal marks (STUDENT_MARKS) and a
  * declared result (STUDENTRESULT*). Students are matched by roll number and exam ID, because

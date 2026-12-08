@@ -12,7 +12,7 @@ module.exports = {
     password: process.env.DB_PASSWORD,
     encrypt: process.env.DB_ENCRYPT === 'true',
   },
-  /** Second SQL Server (PU_2026) with course-wise nominal rolls, marks and results. */
+  /** Second SQL Server (PU_2027) with course-wise nominal rolls, marks and results. */
   db2: {
     server: process.env.DB2_HOST,
     port: Number(process.env.DB2_PORT) || 1433,

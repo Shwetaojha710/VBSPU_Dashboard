@@ -42,7 +42,7 @@ const getPool = poolFor(config.db, 'Database');
 /** Writable pool for allowance / verification updates (no read-only intent). */
 const getWritePool = poolFor(config.db, 'Database (write)', { readOnlyIntent: false });
 
-/** Second database, PU_2026: course-wise nominal rolls, marks and results (DB2_* in .env). */
+/** Second database, PU_2027: course-wise nominal rolls, marks and results (DB2_* in .env). */
 const getPool2 = poolFor(config.db2, 'Second database (DB2)');
 
 /** Third database, PU_2027: examiner remuneration summary / approval (DB3_* or DB2 host). */
