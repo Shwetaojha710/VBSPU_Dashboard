@@ -154,20 +154,20 @@ export class NodalCentreCopyCountComponent implements OnInit {
   protected onNodalChange(value: string): void {
     this.nodalFilter.set(value);
     this.page.set(1);
-    this.expanded.set(new Set());
+    this.expandAllVisible();
   }
 
   protected onSearchChange(value: string): void {
     this.searchQuery.set(value);
     this.page.set(1);
-    this.expanded.set(new Set());
+    this.expandAllVisible();
   }
 
   protected onPageSizeChange(value: number | 'all' | string): void {
     if (value === 'all' || value === 'All') this.pageSize.set(0);
     else this.pageSize.set(Number(value) || 25);
     this.page.set(1);
-    this.expanded.set(new Set());
+    this.expandAllVisible();
   }
 
   protected pageSizeLabel(size: number | 'all'): string {
@@ -180,22 +180,18 @@ export class NodalCentreCopyCountComponent implements OnInit {
 
   protected firstPage(): void {
     this.page.set(1);
-    this.expanded.set(new Set());
   }
 
   protected prevPage(): void {
     this.page.update((p) => Math.max(1, p - 1));
-    this.expanded.set(new Set());
   }
 
   protected nextPage(): void {
     this.page.update((p) => Math.min(this.totalPages(), p + 1));
-    this.expanded.set(new Set());
   }
 
   protected lastPage(): void {
     this.page.set(this.totalPages());
-    this.expanded.set(new Set());
   }
 
   protected isOpen(n: NodalCentre): boolean {
@@ -214,6 +210,11 @@ export class NodalCentreCopyCountComponent implements OnInit {
       this.expanded.set(new Set());
       return;
     }
+    this.expandAllVisible();
+  }
+
+  /** Default: all filtered nodal centres stay expanded. */
+  private expandAllVisible(): void {
     this.expanded.set(new Set(this.visible().map((n) => n.nodalCentreCode)));
   }
 
@@ -388,7 +389,6 @@ export class NodalCentreCopyCountComponent implements OnInit {
     if (!examDate) return;
     this.loading.set(true);
     this.error.set('');
-    this.expanded.set(new Set());
     this.page.set(1);
     const params = new HttpParams().set('examDate', examDate);
     this.http
@@ -404,10 +404,12 @@ export class NodalCentreCopyCountComponent implements OnInit {
           }
           this.searched.set(true);
           this.loading.set(false);
+          this.expandAllVisible();
         },
         error: (err) => {
           this.nodalCentres.set([]);
           this.summary.set(EMPTY_SUMMARY);
+          this.expanded.set(new Set());
           this.searched.set(true);
           this.loading.set(false);
           this.error.set(err?.error?.message || 'Could not load Nodal Centre Wise Copy Count.');
