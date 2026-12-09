@@ -4,6 +4,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } 
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { environment } from '../../../../environments/environment';
+import { buildAnnexureHtml, buildReportPdfHtml, printHtml } from './nodal-centre-print';
 
 interface Paper {
   paperCode: string;
@@ -105,7 +106,7 @@ export class NodalCentreCopyCountComponent implements OnInit {
   );
 
   protected readonly allExpanded = computed(() => {
-    const list = this.pagedRows();
+    const list = this.visible();
     const open = this.expanded();
     return list.length > 0 && list.every((n) => open.has(n.nodalCentreCode));
   });
@@ -209,16 +210,11 @@ export class NodalCentreCopyCountComponent implements OnInit {
   }
 
   protected toggleAll(): void {
-    const pageCodes = this.pagedRows().map((n) => n.nodalCentreCode);
     if (this.allExpanded()) {
-      const next = new Set(this.expanded());
-      for (const code of pageCodes) next.delete(code);
-      this.expanded.set(next);
+      this.expanded.set(new Set());
       return;
     }
-    const next = new Set(this.expanded());
-    for (const code of pageCodes) next.add(code);
-    this.expanded.set(next);
+    this.expanded.set(new Set(this.visible().map((n) => n.nodalCentreCode)));
   }
 
   protected barWidth(n: NodalCentre): number {
@@ -247,10 +243,42 @@ export class NodalCentreCopyCountComponent implements OnInit {
     });
   }
 
-  protected print(): void {
-    const allCodes = new Set(this.visible().map((n) => n.nodalCentreCode));
-    this.expanded.set(allCodes);
-    setTimeout(() => window.print(), 50);
+  /** Full expanded report → browser print dialog (Save as PDF). */
+  protected downloadPdf(): void {
+    const list = this.visible();
+    if (!list.length) {
+      this.error.set('No rows to download.');
+      return;
+    }
+    this.error.set('');
+    printHtml(
+      buildReportPdfHtml({
+        examDate: this.examDate(),
+        displayDate: this.displayDate(this.examDate()),
+        longDate: this.longDate(this.examDate()),
+        summary: this.visibleSummary(),
+        nodalCentres: list
+      })
+    );
+  }
+
+  /** Portal Print Annexure — one printable page per nodal centre. */
+  protected printAnnexure(): void {
+    const list = this.visible();
+    if (!list.length) {
+      this.error.set('No rows to print.');
+      return;
+    }
+    this.error.set('');
+    printHtml(
+      buildAnnexureHtml({
+        examDate: this.examDate(),
+        displayDate: this.displayDate(this.examDate()),
+        longDate: this.longDate(this.examDate()),
+        summary: this.visibleSummary(),
+        nodalCentres: list
+      })
+    );
   }
 
   protected exportExcel(): void {

@@ -86,6 +86,10 @@ export class RemunerationSummaryComponent implements OnInit {
   protected readonly loading = signal(false);
   protected readonly error = signal('');
   protected readonly searchQuery = signal('');
+  protected readonly page = signal(1);
+  /** 0 = all rows on one page. */
+  protected readonly pageSize = signal(25);
+  protected readonly pageSizeOptions: Array<number | 'all'> = [25, 50, 100, 'all'];
 
   protected filters = {
     subject: '',
@@ -120,6 +124,39 @@ export class RemunerationSummaryComponent implements OnInit {
       tds: all.reduce((n, r) => n + (r.tds || 0), 0),
       netAmount: all.reduce((n, r) => n + (r.netAmount || 0), 0)
     };
+  });
+
+  protected readonly effectivePageSize = computed(() => {
+    const size = this.pageSize();
+    if (size === 0) return Math.max(this.filteredRows().length, 1);
+    return size;
+  });
+
+  protected readonly totalPages = computed(() => {
+    const total = this.filteredRows().length;
+    const size = this.effectivePageSize();
+    return total === 0 ? 1 : Math.ceil(total / size);
+  });
+
+  protected readonly pageStart = computed(() => {
+    if (!this.filteredRows().length) return 0;
+    return (Math.min(this.page(), this.totalPages()) - 1) * this.effectivePageSize() + 1;
+  });
+
+  protected readonly pageEnd = computed(() => {
+    if (!this.filteredRows().length) return 0;
+    return Math.min(this.pageStart() + this.effectivePageSize() - 1, this.filteredRows().length);
+  });
+
+  /** Rows for the current page with a stable serial number (1-based across pages). */
+  protected readonly pagedRows = computed(() => {
+    const size = this.effectivePageSize();
+    const current = Math.min(this.page(), this.totalPages());
+    const start = (current - 1) * size;
+    const snBase = this.pageStart();
+    return this.filteredRows()
+      .slice(start, start + size)
+      .map((row, index) => ({ row, sn: snBase + index }));
   });
 
   protected readonly pageTitle = computed(() => {
@@ -171,10 +208,12 @@ export class RemunerationSummaryComponent implements OnInit {
       return;
     }
     this.view.set(next);
+    this.page.set(1);
     this.search();
   }
 
   protected search(): void {
+    this.page.set(1);
     this.loading.set(true);
     this.error.set('');
     let params = new HttpParams().set('view', this.view());
@@ -205,12 +244,45 @@ export class RemunerationSummaryComponent implements OnInit {
   protected reset(): void {
     this.filters = { subject: '', nature: '', evlCode: '', approvedFrom: '', approvedTo: '' };
     this.searchQuery.set('');
+    this.page.set(1);
+    this.pageSize.set(25);
     this.error.set('');
     this.search();
   }
 
   protected onSearchChange(value: string): void {
     this.searchQuery.set(value);
+    this.page.set(1);
+  }
+
+  protected onPageSizeChange(value: number | 'all' | string): void {
+    if (value === 'all' || value === 'All') this.pageSize.set(0);
+    else this.pageSize.set(Number(value) || 25);
+    this.page.set(1);
+  }
+
+  protected pageSizeLabel(size: number | 'all'): string {
+    return size === 'all' ? 'All' : String(size);
+  }
+
+  protected pageSizeSelectValue(): number | 'all' {
+    return this.pageSize() === 0 ? 'all' : this.pageSize();
+  }
+
+  protected firstPage(): void {
+    this.page.set(1);
+  }
+
+  protected prevPage(): void {
+    this.page.update((p) => Math.max(1, p - 1));
+  }
+
+  protected nextPage(): void {
+    this.page.update((p) => Math.min(this.totalPages(), p + 1));
+  }
+
+  protected lastPage(): void {
+    this.page.set(this.totalPages());
   }
 
   protected statusLabel(status: string | null | undefined): string {
@@ -236,6 +308,7 @@ export class RemunerationSummaryComponent implements OnInit {
     }
     this.error.set('');
     const headers = [
+      '#',
       'Evl Code',
       'Examiner Name',
       'Subject',
@@ -253,8 +326,9 @@ export class RemunerationSummaryComponent implements OnInit {
     ];
     const lines = [
       headers.join(','),
-      ...list.map((r) =>
+      ...list.map((r, i) =>
         [
+          i + 1,
           csv(r.evlCode),
           csv(r.examinerName),
           csv(r.subject),

@@ -99,7 +99,7 @@
 
 .filters {
   display: grid;
-  grid-template-columns: minmax(150px, 180px) minmax(220px, 1.3fr) minmax(220px, 1fr) auto;
+  grid-template-columns: minmax(150px, 180px) minmax(220px, 1.3fr) minmax(220px, 1fr);
   gap: 12px 14px;
   align-items: end;
   padding: 16px;
@@ -156,6 +156,16 @@
 
 .btn--excel {
   background: #2e7d32;
+  color: #fff;
+}
+
+.btn--pdf {
+  background: #e85d04;
+  color: #fff;
+}
+
+.btn--annexure {
+  background: #5b2c8a;
   color: #fff;
 }
 

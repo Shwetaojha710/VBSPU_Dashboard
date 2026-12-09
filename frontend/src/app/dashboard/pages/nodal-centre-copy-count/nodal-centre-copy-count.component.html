@@ -7,10 +7,18 @@
       <p class="page__subtitle">{{ longDate(examDate()) || 'Select an exam date' }}</p>
     </div>
     <div class="page__actions">
-      <button type="button" class="btn btn--excel" (click)="exportExcel()" [disabled]="!visible().length">
-        Export to Excel
+      <button type="button" class="btn btn--ghost" (click)="toggleAll()" [disabled]="!visible().length">
+        {{ allExpanded() ? 'Collapse all' : 'Expand all' }}
       </button>
-      <button type="button" class="btn btn--print" (click)="print()" [disabled]="!visible().length">Print</button>
+      <button type="button" class="btn btn--excel" (click)="exportExcel()" [disabled]="!visible().length">
+        Export To Excel
+      </button>
+      <button type="button" class="btn btn--pdf" (click)="downloadPdf()" [disabled]="!visible().length">
+        Download PDF
+      </button>
+      <button type="button" class="btn btn--annexure" (click)="printAnnexure()" [disabled]="!visible().length">
+        Print Annexure
+      </button>
     </div>
   </div>
 
@@ -71,11 +79,6 @@
       />
     </label>
 
-    <div class="filters__actions">
-      <button type="button" class="btn btn--ghost" (click)="toggleAll()" [disabled]="!pagedRows().length">
-        {{ allExpanded() ? 'Collapse page' : 'Expand page' }}
-      </button>
-    </div>
   </form>
 
   @if (error()) {
