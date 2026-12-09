@@ -94,11 +94,10 @@ export class NodalCentreCopyCountComponent implements OnInit {
 
   protected readonly visibleSummary = computed<ReportSummary>(() => {
     const list = this.visible();
-    if (list.length === this.nodalCentres().length) return this.summary();
     const papers = new Set<string>();
     for (const n of list) for (const p of n.papers) papers.add(p.paperCode);
     return {
-      nodalCentres: list.filter((n) => n.mapped).length,
+      nodalCentres: list.length,
       totalCopies: list.reduce((t, n) => t + n.totalCopies, 0),
       totalCentres: list.reduce((t, n) => t + n.totalCentres, 0),
       papers: papers.size

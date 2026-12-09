@@ -131,19 +131,30 @@ const getReport = async (filters = {}) => {
     for (const p of papers) addPaper(nodal.papers, nodal._paperIndex, p);
   }
 
-  const nodalCentres = nodalOrder.map((code, idx) => {
-    const { _paperIndex, ...n } = nodalMap.get(code);
-    return { sno: idx + 1, ...n };
-  });
+  // UI hides "Not mapped in NodalCenterList" — summary + list use mapped only.
+  const mappedOnly = nodalOrder
+    .map((code) => {
+      const { _paperIndex, ...n } = nodalMap.get(code);
+      return n;
+    })
+    .filter((n) => n.mapped)
+    .map((n, idx) => ({ sno: idx + 1, ...n }));
+
+  const mappedPapers = new Set();
+  for (const n of mappedOnly) {
+    for (const p of n.papers) {
+      if (p.paperCode) mappedPapers.add(p.paperCode);
+    }
+  }
 
   const summary = {
-    nodalCentres: nodalCentres.filter((n) => n.mapped).length,
-    totalCopies: nodalCentres.reduce((t, n) => t + n.totalCopies, 0),
-    totalCentres: nodalCentres.reduce((t, n) => t + n.totalCentres, 0),
-    papers: distinctPapers.size,
+    nodalCentres: mappedOnly.length,
+    totalCopies: mappedOnly.reduce((t, n) => t + n.totalCopies, 0),
+    totalCentres: mappedOnly.reduce((t, n) => t + n.totalCentres, 0),
+    papers: mappedPapers.size,
   };
 
-  return { examDate, sessionId, summary, nodalCentres };
+  return { examDate, sessionId, summary, nodalCentres: mappedOnly };
 };
 
 module.exports = { getFilters, getReport };
