@@ -663,15 +663,28 @@ const getScanStageDetails = async ({ year, stage, page, pageSize, search }) => {
 
   let result;
   if (stage === 'omr') {
-    // OMR_SHEET_New has no Course column — resolve name via Student_Data.RollNo.
-    const courseExpr = `
+    // Same source rule as pipeline summary: prefer OMR_SHEET_New; if empty for the year,
+    // fall back to AWARD_SHEET_NEw.M_OMR (that is where the KPI count comes from).
+    const sheetCount = await pool
+      .request()
+      .input('year', sql.Int, y)
+      .query(`
+        SELECT COUNT(*) AS n
+        FROM dbo.OMR_SHEET_New WITH (NOLOCK)
+        WHERE CreatedDate IS NOT NULL AND YEAR(CreatedDate) = @year
+      `);
+    const useOmrSheet = num(sheetCount.recordset?.[0]?.n) > 0;
+
+    if (useOmrSheet) {
+      // OMR_SHEET_New has no Course column — resolve name via Student_Data.RollNo.
+      const courseExpr = `
       CASE
         WHEN ISNULL(NULLIF(LTRIM(RTRIM(S.CourseName)), ''), '—') IN ('B.A.', 'B. A.') THEN 'B. A.'
         WHEN ISNULL(NULLIF(LTRIM(RTRIM(S.CourseName)), ''), '—') IN ('B.Sc.', 'B. Sc.') THEN 'B. Sc.'
         ELSE ISNULL(NULLIF(LTRIM(RTRIM(S.CourseName)), ''), '—')
       END`;
-    const omrSearch = search ? `HAVING ${courseExpr} LIKE @search` : '';
-    result = await req.query(`
+      const omrSearch = search ? `HAVING ${courseExpr} LIKE @search` : '';
+      result = await req.query(`
       ;WITH Stud AS (
         SELECT RollNo, CourseName,
           ROW_NUMBER() OVER (PARTITION BY RollNo ORDER BY StudentId DESC) AS rn
@@ -688,6 +701,19 @@ const getScanStageDetails = async ({ year, stage, page, pageSize, search }) => {
       ${omrSearch}
       ORDER BY scanned DESC
     `);
+    } else {
+      result = await req.query(`
+      SELECT
+        ISNULL(NULLIF(LTRIM(RTRIM(Course)), ''), '—') AS course,
+        COUNT(*) AS scanned
+      FROM dbo.AWARD_SHEET_NEw WITH (NOLOCK)
+      WHERE CreatedDate IS NOT NULL AND YEAR(CreatedDate) = @year
+        AND NULLIF(LTRIM(RTRIM(M_OMR)), '') IS NOT NULL
+        ${searchSql}
+      GROUP BY ISNULL(NULLIF(LTRIM(RTRIM(Course)), ''), '—')
+      ORDER BY scanned DESC
+    `);
+    }
   } else {
     result = await req.query(`
       SELECT
