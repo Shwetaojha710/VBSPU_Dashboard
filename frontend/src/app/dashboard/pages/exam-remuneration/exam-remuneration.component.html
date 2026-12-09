@@ -173,6 +173,24 @@
             </tr>
           }
         </tbody>
+        <tfoot>
+          <tr class="total-row">
+            <td colspan="7" class="total-row__label">Total</td>
+            <td class="num">{{ tableTotals().totalCopiesUg | number }}</td>
+            <td class="num">{{ tableTotals().totalCopiesPg | number }}</td>
+            <td class="num">{{ tableTotals().remunerationUg | number: '1.2-2' }}</td>
+            <td class="num">{{ tableTotals().remunerationPg | number: '1.2-2' }}</td>
+            <td class="num">{{ tableTotals().remunerationTotal | number: '1.2-2' }}</td>
+            <td class="num num--deduct">{{ tableTotals().twf | number: '1.2-2' }}</td>
+            <td class="num">{{ tableTotals().amount | number: '1.2-2' }}</td>
+            <td class="num">{{ tableTotals().da | number: '1.2-2' }}</td>
+            <td class="num">{{ tableTotals().ta | number: '1.2-2' }}</td>
+            <td class="num">{{ tableTotals().grossAmount | number: '1.2-2' }}</td>
+            <td class="num num--deduct">{{ tableTotals().tds | number: '1.2-2' }}</td>
+            <td class="num num--net">{{ tableTotals().netAmount | number: '1.2-2' }}</td>
+            <td></td>
+          </tr>
+        </tfoot>
       </table>
     </div>
 

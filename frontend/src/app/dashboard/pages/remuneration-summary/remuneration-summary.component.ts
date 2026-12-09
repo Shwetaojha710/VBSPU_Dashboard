@@ -132,6 +132,32 @@ export class RemunerationSummaryComponent implements OnInit {
     };
   });
 
+  /** Footer totals for all filtered rows (not just current page). */
+  protected readonly tableTotals = computed(() => {
+    const t = {
+      total: 0,
+      twf: 0,
+      da: 0,
+      ta: 0,
+      grossAmount: 0,
+      tds: 0,
+      netAmount: 0
+    };
+    for (const r of this.filteredRows()) {
+      t.total +=
+        r.remunerationTotal != null
+          ? Number(r.remunerationTotal) || 0
+          : (Number(r.remunerationUg) || 0) + (Number(r.remunerationPg) || 0);
+      t.twf += r.twf || 0;
+      t.da += r.da || 0;
+      t.ta += r.ta || 0;
+      t.grossAmount += r.grossAmount || 0;
+      t.tds += r.tds || 0;
+      t.netAmount += r.netAmount || 0;
+    }
+    return t;
+  });
+
   protected readonly effectivePageSize = computed(() => {
     const size = this.pageSize();
     if (size === 0) return Math.max(this.filteredRows().length, 1);

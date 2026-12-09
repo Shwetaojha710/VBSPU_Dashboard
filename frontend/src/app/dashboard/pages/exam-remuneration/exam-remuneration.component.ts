@@ -142,6 +142,39 @@ export class ExamRemunerationComponent implements OnInit {
     return buildKpis(this.filteredRows());
   });
 
+  /** Footer totals for all filtered rows (not just current page). */
+  protected readonly tableTotals = computed(() => {
+    const t = {
+      totalCopiesUg: 0,
+      totalCopiesPg: 0,
+      remunerationUg: 0,
+      remunerationPg: 0,
+      remunerationTotal: 0,
+      twf: 0,
+      amount: 0,
+      da: 0,
+      ta: 0,
+      grossAmount: 0,
+      tds: 0,
+      netAmount: 0
+    };
+    for (const r of this.filteredRows()) {
+      t.totalCopiesUg += r.totalCopiesUg || 0;
+      t.totalCopiesPg += r.totalCopiesPg || 0;
+      t.remunerationUg += r.remunerationUg || 0;
+      t.remunerationPg += r.remunerationPg || 0;
+      t.remunerationTotal += r.remunerationTotal || 0;
+      t.twf += r.twf || 0;
+      t.amount += r.amount || 0;
+      t.da += r.da || 0;
+      t.ta += r.ta || 0;
+      t.grossAmount += r.grossAmount || 0;
+      t.tds += r.tds || 0;
+      t.netAmount += r.netAmount || 0;
+    }
+    return t;
+  });
+
   protected readonly effectivePageSize = computed(() => {
     const size = this.pageSize();
     if (size === 0) return Math.max(this.filteredRows().length, 1);

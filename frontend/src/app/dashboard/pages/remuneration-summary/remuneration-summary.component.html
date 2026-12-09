@@ -186,6 +186,23 @@
             </tr>
           }
         </tbody>
+        <tfoot>
+          <tr class="total-row">
+            <td colspan="7" class="total-row__label">Total</td>
+            <td class="num">{{ tableTotals().total | number: '1.2-2' }}</td>
+            <td class="num">{{ tableTotals().twf | number: '1.2-2' }}</td>
+            <td class="num">{{ tableTotals().da | number: '1.2-2' }}</td>
+            <td class="num">{{ tableTotals().ta | number: '1.2-2' }}</td>
+            <td class="num">{{ tableTotals().grossAmount | number: '1.2-2' }}</td>
+            <td class="num">{{ tableTotals().tds | number: '1.2-2' }}</td>
+            <td class="num num--net">{{ tableTotals().netAmount | number: '1.2-2' }}</td>
+            @if (view() === 'approval' || view() === 'twf-it') {
+              <td></td>
+            }
+            <td></td>
+            <td></td>
+          </tr>
+        </tfoot>
       </table>
     </div>
 

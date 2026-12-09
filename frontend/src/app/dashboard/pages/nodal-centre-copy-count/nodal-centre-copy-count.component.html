@@ -78,8 +78,14 @@
         spellcheck="false"
       />
     </label>
-
   </form>
+
+  @if (visible().length) {
+    <p class="hint">
+      <span class="hint__icon" aria-hidden="true">▸</span>
+      Row pe click / expand karke exam centres aur paper-wise copies dekhein. Print Annexure se official format milega.
+    </p>
+  }
 
   @if (error()) {
     <p class="page__error" role="alert">{{ error() }}</p>
@@ -105,23 +111,28 @@
         <thead>
           <tr>
             <th class="col-sno">#</th>
-            <th>Nodal Centre Code</th>
+            <th class="col-code">Code</th>
             <th>Nodal Centre</th>
-            <th class="col-num">Total Copy Count</th>
+            <th class="col-num">Copies</th>
             <th class="col-num">Centres</th>
-            <th>Papers</th>
+            <th>Papers (top)</th>
           </tr>
         </thead>
         <tbody>
           @for (n of pagedRows(); track n.nodalCentreCode; let i = $index) {
-            <tr class="nodal" [class.nodal--open]="isOpen(n)" [class.nodal--unmapped]="!n.mapped">
+            <tr
+              class="nodal"
+              [class.nodal--open]="isOpen(n)"
+              [class.nodal--unmapped]="!n.mapped"
+              (click)="toggle(n)"
+            >
               <td class="col-sno">
                 <button
                   type="button"
                   class="caret"
                   [attr.aria-expanded]="isOpen(n)"
                   [attr.aria-label]="(isOpen(n) ? 'Collapse ' : 'Expand ') + (n.nodalCentre || n.nodalCentreCode)"
-                  (click)="toggle(n)"
+                  (click)="$event.stopPropagation(); toggle(n)"
                 >
                   <span aria-hidden="true">{{ isOpen(n) ? '▾' : '▸' }}</span>
                   {{ pageStart() + i }}
@@ -145,12 +156,15 @@
               </td>
               <td>
                 <div class="paper-preview">
-                  <span class="pill pill--blue">{{ n.papers.length | number }} papers</span>
-                  @for (p of paperPreview(n); track p.paperCode) {
-                    <span class="chip" [title]="p.paperName || ''">{{ p.paperCode }}</span>
+                  <span class="pill pill--blue">{{ n.papers.length | number }}</span>
+                  @for (p of paperPreview(n, 3); track p.paperCode) {
+                    <span class="tag" [title]="paperAnnexureLine(p)">
+                      <span class="tag__code">{{ p.paperCode }}</span>
+                      <span class="tag__copies">{{ p.copies | number }}</span>
+                    </span>
                   }
-                  @if (n.papers.length > 2) {
-                    <span class="chip chip--more">+{{ n.papers.length - 2 }}</span>
+                  @if (n.papers.length > 3) {
+                    <span class="chip chip--more">+{{ n.papers.length - 3 }} more</span>
                   }
                 </div>
               </td>
@@ -158,57 +172,75 @@
 
             @if (isOpen(n)) {
               <tr class="detail">
-                <td colspan="6">
+                <td colspan="6" (click)="$event.stopPropagation()">
+                  <div class="detail__head">
+                    <div>
+                      <strong>{{ n.nodalCentreCode }}</strong>
+                      — {{ n.nodalCentre || '—' }}
+                    </div>
+                    <div class="detail__stats">
+                      <span><b>{{ n.totalCentres | number }}</b> centres</span>
+                      <span><b>{{ n.papers.length | number }}</b> papers</span>
+                      <span><b>{{ n.totalCopies | number }}</b> copies</span>
+                    </div>
+                  </div>
+
                   <div class="detail__panels">
                     <section class="panel">
-                      <h3 class="panel__title">Exam centres ({{ n.totalCentres | number }})</h3>
+                      <h3 class="panel__title">Exam centres</h3>
                       <div class="panel__scroll">
                         <table class="sub">
+                          <colgroup>
+                            <col class="col-sno" />
+                            <col class="col-ccode" />
+                            <col class="col-cname" />
+                            <col class="col-num" />
+                            <col class="col-num" />
+                            <col class="col-papers" />
+                          </colgroup>
                           <thead>
                             <tr>
-                              <th>Centre Code</th>
+                              <th>#</th>
+                              <th>Code</th>
                               <th>Exam Centre</th>
                               <th class="col-num">Colleges</th>
                               <th class="col-num">Copies</th>
-                              <th>Papers</th>
+                              <th>Papers · Copies</th>
                             </tr>
                           </thead>
                           <tbody>
-                            @for (c of n.centres; track c.examCenterCode) {
+                            @for (c of n.centres; track c.examCenterCode; let ci = $index) {
                               <tr [class.zero]="!c.copies">
+                                <td class="col-sno">{{ ci + 1 }}</td>
                                 <td class="code">{{ c.examCenterCode }}</td>
-                                <td>{{ c.examCentre || '—' }}</td>
+                                <td class="centre-name">{{ c.examCentre || '—' }}</td>
                                 <td class="col-num">{{ c.colleges | number }}</td>
                                 <td class="col-num"><b>{{ c.copies | number }}</b></td>
                                 <td>
-                                  @for (p of c.papers; track p.paperCode) {
-                                    <span class="tag" [title]="p.paperName || ''">
-                                      {{ p.paperCode }} · {{ p.subject }} · <b>{{ p.copies | number }}</b>
-                                    </span>
-                                  } @empty {
-                                    <span class="muted">—</span>
-                                  }
+                                  <ul class="paper-stack">
+                                    @for (p of c.papers; track p.paperCode) {
+                                      <li [title]="paperAnnexureLine(p)">
+                                        <span class="paper-stack__code">{{ p.paperCode }}</span>
+                                        <span class="paper-stack__subject">{{ p.subject || p.paperName || '—' }}</span>
+                                        <strong class="paper-stack__copies">{{ p.copies | number }}</strong>
+                                      </li>
+                                    } @empty {
+                                      <li class="muted">—</li>
+                                    }
+                                  </ul>
                                 </td>
                               </tr>
                             }
                           </tbody>
+                          <tfoot>
+                            <tr class="sub-total">
+                              <td colspan="4" class="total-row__label">Total</td>
+                              <td class="col-num"><b>{{ n.totalCopies | number }}</b></td>
+                              <td></td>
+                            </tr>
+                          </tfoot>
                         </table>
                       </div>
-                    </section>
-
-                    <section class="panel panel--side">
-                      <h3 class="panel__title">Papers ({{ n.papers.length | number }})</h3>
-                      <ul class="paper-list">
-                        @for (p of n.papers; track p.paperCode) {
-                          <li [title]="p.paperName || ''">
-                            <span class="paper-list__code">{{ p.paperCode }}</span>
-                            <span class="paper-list__subject">{{ p.subject || '—' }}</span>
-                            <strong class="paper-list__copies">{{ p.copies | number }}</strong>
-                          </li>
-                        } @empty {
-                          <li class="muted">No paper on this date</li>
-                        }
-                      </ul>
                     </section>
                   </div>
                 </td>
@@ -218,7 +250,7 @@
         </tbody>
         <tfoot>
           <tr class="total-row">
-            <td colspan="3" class="total-row__label">Page / filtered total</td>
+            <td colspan="3" class="total-row__label">Total (filtered)</td>
             <td class="col-num total-row__value">{{ visibleSummary().totalCopies | number }}</td>
             <td class="col-num total-row__value">{{ visibleSummary().totalCentres | number }}</td>
             <td>{{ visibleSummary().papers | number }} papers</td>

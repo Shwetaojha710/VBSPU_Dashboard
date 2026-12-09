@@ -222,8 +222,13 @@ export class NodalCentreCopyCountComponent implements OnInit {
     return max ? Math.max(n.totalCopies ? 4 : 0, Math.round((n.totalCopies / max) * 100)) : 0;
   }
 
-  protected paperPreview(n: NodalCentre, limit = 2): Paper[] {
-    return n.papers.slice(0, limit);
+  protected paperPreview(n: NodalCentre, limit = 3): Paper[] {
+    return this.sortedPapers(n).slice(0, limit);
+  }
+
+  /** Highest copy count first — easier to scan. */
+  protected sortedPapers(n: NodalCentre): Paper[] {
+    return [...n.papers].sort((a, b) => (b.copies || 0) - (a.copies || 0));
   }
 
   protected displayDate(iso: string): string {
@@ -241,6 +246,18 @@ export class NodalCentreCopyCountComponent implements OnInit {
       month: 'short',
       year: 'numeric'
     });
+  }
+
+  /** Portal/PDF format in one cell: CODE - SUBJECT (copies) */
+  protected paperAnnexureLine(p: Paper): string {
+    const subject = p.subject || p.paperName || '';
+    return `${p.paperCode} - ${subject} (${p.copies})`;
+  }
+
+  /** All papers in one horizontal line for a centre row. */
+  protected papersOneLine(papers: Paper[]): string {
+    if (!papers?.length) return '';
+    return papers.map((p) => this.paperAnnexureLine(p)).join('  |  ');
   }
 
   /** Full expanded report → browser print dialog (Save as PDF). */

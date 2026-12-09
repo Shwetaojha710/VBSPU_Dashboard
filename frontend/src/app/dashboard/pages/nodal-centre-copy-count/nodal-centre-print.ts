@@ -1,4 +1,4 @@
-/** Print / PDF helpers for Nodal Centre Wise Copy Count (portal mirror). */
+/** Print / PDF helpers for Nodal Centre Wise Copy Count (portal Hindi annexure). */
 
 export interface PrintPaper {
   paperCode: string;
@@ -53,8 +53,21 @@ function fmt(n: number): string {
   return Number(n || 0).toLocaleString('en-IN');
 }
 
+/** Portal annexure paper line: CODE - SUBJECT (copies) */
+function paperAnnexureLine(p: PrintPaper): string {
+  const subject = p.subject || p.paperName || '';
+  return `${esc(p.paperCode)} - ${esc(subject)} (${fmt(p.copies)})`;
+}
+
 function paperLine(p: PrintPaper): string {
   return `${esc(p.paperCode)}-${esc(p.subject || '')}- ${fmt(p.copies)}`;
+}
+
+/** ISO yyyy-mm-dd → dd.mm.yyyy */
+export function annexureDotDate(iso: string): string {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || '—';
+  const [y, m, d] = iso.split('-');
+  return `${d}.${m}.${y}`;
 }
 
 export function printHtml(html: string): void {
@@ -173,133 +186,100 @@ export function buildReportPdfHtml(data: PrintPayload): string {
 </html>`;
 }
 
-/** Print Annexure — one formal page per nodal centre. */
+/** Print Annexure — Hindi portal format, one page per nodal centre. */
 export function buildAnnexureHtml(data: PrintPayload): string {
-  const logo = 'https://vbspuresult.org.in/WebAssets/img/logo.png';
+  const examDot = annexureDotDate(data.examDate);
   const pages = data.nodalCentres
     .map((n, idx) => {
       const centreRows = n.centres
         .map((c, i) => {
-          const papers = c.papers.map((p) => paperLine(p)).join('<br/>') || '—';
+          const papers = c.papers.map((p) => paperAnnexureLine(p)).join('<br/>') || '—';
           return `<tr>
             <td class="c">${i + 1}</td>
             <td class="c">${esc(c.examCenterCode)}</td>
             <td>${esc(c.examCentre || '—')}</td>
-            <td class="c">${fmt(c.colleges)}</td>
-            <td class="r"><b>${fmt(c.copies)}</b></td>
             <td class="papers">${papers}</td>
+            <td class="c"><b>${fmt(c.copies)}</b></td>
+            <td class="recv"></td>
           </tr>`;
         })
         .join('\n');
 
-      const paperSummary = n.papers.map((p) => `<li>${paperLine(p)}</li>`).join('') || '<li>—</li>';
       const breakClass = idx < data.nodalCentres.length - 1 ? ' annexure--break' : '';
 
       return `<section class="annexure${breakClass}">
-  <header class="annexure__head">
-    <img src="${logo}" alt="VBSPU" />
-    <div>
-      <h1>Veer Bahadur Singh Purvanchal University, Jaunpur</h1>
-      <p class="badge">ANNEXURE — Nodal Centre Wise Copy Count</p>
-      <p class="sub">Examination answer-book receipt / nodal centre summary</p>
-    </div>
-  </header>
-
-  <table class="meta">
-    <tr>
-      <td><span>Exam Date</span><strong>${esc(data.longDate || data.displayDate)}</strong></td>
-      <td><span>Annexure No.</span><strong>${n.sno} / ${data.nodalCentres.length}</strong></td>
-    </tr>
-    <tr>
-      <td><span>Nodal Centre Code</span><strong>${esc(n.nodalCentreCode || '—')}</strong></td>
-      <td><span>Total Copy Count</span><strong>${fmt(n.totalCopies)}</strong></td>
-    </tr>
-    <tr>
-      <td colspan="2"><span>Nodal Centre</span><strong>${esc(n.nodalCentre || '—')}${n.mapped ? '' : ' (Not mapped)'}</strong></td>
-    </tr>
-    <tr>
-      <td><span>Total Exam Centres</span><strong>${fmt(n.totalCentres)}</strong></td>
-      <td><span>Papers</span><strong>${fmt(n.papers.length)}</strong></td>
-    </tr>
-  </table>
-
-  <h3>Exam Centre Wise Copy Count</h3>
+  <h1 class="title">संलग्नक — परीक्षा केन्द्रवार उत्तरपुस्तिका विवरण</h1>
+  <div class="meta-line">
+    <span><b>परीक्षा दिनांक:</b> ${esc(examDot)}</span>
+    <span><b>नोडल केन्द्र कोड:</b> ${esc(n.nodalCentreCode || '—')}</span>
+  </div>
+  <div class="nodal-name">${esc(n.nodalCentre || '—')}${n.mapped ? '' : ' (Not mapped)'}</div>
+  <div class="meta-line">
+    <span><b>कुल परीक्षा केन्द्र:</b> ${fmt(n.totalCentres)}</span>
+    <span><b>कुल अपेक्षित उत्तरपुस्तिकाएँ:</b> ${fmt(n.totalCopies)}</span>
+  </div>
   <table class="grid">
     <thead>
       <tr>
-        <th>S.No.</th>
-        <th>Exam Centre Code</th>
-        <th>Exam Centre</th>
-        <th>Colleges</th>
-        <th>Copy Count</th>
-        <th>Papers (PaperID-Subject-Copies)</th>
+        <th>क्र.सं.</th>
+        <th>केन्द्र कोड</th>
+        <th>परीक्षा केन्द्र</th>
+        <th>प्रश्नपत्र कोड - विषय (प्रतियाँ)</th>
+        <th>कुल प्रतियाँ</th>
+        <th>वास्तविक प्राप्त प्रतियों की संख्या</th>
       </tr>
     </thead>
     <tbody>
       ${centreRows}
       <tr class="total">
-        <td colspan="4" class="r">Total — ${esc(n.nodalCentreCode || 'Not mapped')} (${fmt(n.totalCentres)} centres)</td>
-        <td class="r">${fmt(n.totalCopies)}</td>
+        <td colspan="4" class="r">योग</td>
+        <td class="c"><b>${fmt(n.totalCopies)}</b></td>
         <td></td>
       </tr>
     </tbody>
   </table>
-
-  <h3>Paper Summary</h3>
-  <ul class="paper-summary">${paperSummary}</ul>
-
-  <div class="sign">
-    <div>
-      <div class="line"></div>
-      <div>Nodal Centre In-charge / Principal</div>
-      <div class="muted">${esc(n.nodalCentre || n.nodalCentreCode)}</div>
-    </div>
-    <div>
-      <div class="line"></div>
-      <div>Controller of Examinations</div>
-      <div class="muted">VBSPU, Jaunpur</div>
-    </div>
-  </div>
 </section>`;
     })
     .join('\n');
 
   return `<!doctype html>
-<html lang="en">
+<html lang="hi">
 <head>
   <meta charset="utf-8" />
-  <title>Print Annexure – Nodal Centre Wise Copy Count – ${esc(data.displayDate)}</title>
+  <title>संलग्नक — परीक्षा केन्द्रवार उत्तरपुस्तिका विवरण – ${esc(examDot)}</title>
   <style>
     * { box-sizing: border-box; }
-    body { font-family: Calibri, "Segoe UI", Arial, sans-serif; margin: 0; color: #111; font-size: 11.5px; }
-    .annexure { padding: 12mm 14mm; }
+    body {
+      font-family: "Noto Sans Devanagari", "Mangal", Calibri, Arial, sans-serif;
+      margin: 0; color: #111; font-size: 12px;
+    }
+    .annexure { padding: 10mm 12mm; }
     .annexure--break { page-break-after: always; }
-    .annexure__head { display: flex; gap: 14px; align-items: center; border-bottom: 2px solid #1f4b7a; padding-bottom: 10px; margin-bottom: 12px; }
-    .annexure__head img { height: 58px; }
-    .annexure__head h1 { margin: 0; font-size: 16px; color: #1f4b7a; }
-    .badge { display: inline-block; margin: 4px 0 0; padding: 2px 8px; background: #5b2c8a; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: 0.03em; }
-    .sub { margin: 4px 0 0; color: #475569; font-size: 11px; }
-    table.meta { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
-    table.meta td { border: 1px solid #cbd5e1; padding: 7px 9px; width: 50%; vertical-align: top; }
-    table.meta span { display: block; font-size: 10px; color: #64748b; margin-bottom: 2px; }
-    table.meta strong { font-size: 12.5px; }
-    h3 { margin: 14px 0 6px; font-size: 12.5px; color: #1f4b7a; }
-    table.grid { width: 100%; border-collapse: collapse; }
-    table.grid th, table.grid td { border: 1px solid #222; padding: 4px 6px; vertical-align: top; }
-    table.grid th { background: #1f4b7a; color: #fff; font-size: 11px; }
+    .title {
+      margin: 0 0 12px; text-align: center; font-size: 16px; font-weight: 700;
+    }
+    .meta-line {
+      display: flex; justify-content: space-between; gap: 16px;
+      margin: 4px 0; font-size: 13px;
+    }
+    .nodal-name { margin: 6px 0 10px; font-size: 13px; font-weight: 600; }
+    table.grid { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    table.grid th, table.grid td {
+      border: 1px solid #111; padding: 5px 6px; vertical-align: top;
+    }
+    table.grid th {
+      background: #111; color: #fff; font-size: 11.5px; font-weight: 700;
+      text-align: center;
+    }
     .c { text-align: center; }
-    .r { text-align: right; font-variant-numeric: tabular-nums; }
-    .papers { font-size: 10px; }
-    .total td { background: #eef2f7; font-weight: 700; }
-    .paper-summary { margin: 0; padding-left: 18px; columns: 2; column-gap: 18px; }
-    .paper-summary li { margin: 2px 0; break-inside: avoid; }
-    .sign { display: flex; justify-content: space-between; gap: 40px; margin-top: 36px; }
-    .sign > div { flex: 1; text-align: center; }
-    .sign .line { border-top: 1px solid #111; margin: 40px 20px 6px; }
-    .sign .muted { font-size: 10px; color: #64748b; margin-top: 2px; }
+    .r { text-align: right; font-weight: 700; }
+    .papers { font-size: 11px; line-height: 1.45; }
+    .recv { min-width: 90px; min-height: 28px; }
+    .total td { background: #f3f4f6; font-weight: 700; }
     @media print {
       .annexure { padding: 8mm 10mm; }
       .annexure--break { page-break-after: always; }
+      body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     }
   </style>
 </head>
