@@ -1,31 +1,60 @@
 <section class="page" aria-label="Examiner remuneration report">
   <a class="page__link" routerLink="/">← Back to Overview</a>
-  <h1 class="page__title">Examiner Remuneration Report</h1>
+
+  <div class="page__header">
+    <div>
+      <h1 class="page__title">Examiner Remuneration Report</h1>
+      <p class="page__subtitle">{{ displayKpis().examiners | number }} examiners · read-only (portal select)</p>
+    </div>
+    <button type="button" class="btn btn--excel" (click)="exportExcel()" [disabled]="!filteredRows().length">
+      Export to Excel
+    </button>
+  </div>
+
+  <div class="kpis">
+    <article class="kpi kpi--blue">
+      <span class="kpi__label">Examiners</span>
+      <strong class="kpi__value">{{ displayKpis().examiners | number }}</strong>
+    </article>
+    <article class="kpi kpi--green">
+      <span class="kpi__label">Copies</span>
+      <strong class="kpi__value">{{ displayKpis().copies | number }}</strong>
+      <span class="kpi__hint">UG {{ displayKpis().copiesUg | number }} / PG {{ displayKpis().copiesPg | number }}</span>
+    </article>
+    <article class="kpi kpi--amber">
+      <span class="kpi__label">Gross Amount (Rs)</span>
+      <strong class="kpi__value">{{ displayKpis().grossAmount | number: '1.2-2' }}</strong>
+    </article>
+    <article class="kpi kpi--red">
+      <span class="kpi__label">Net Amount</span>
+      <strong class="kpi__value">{{ displayKpis().netAmount | number: '1.2-2' }}</strong>
+      <span class="kpi__hint"
+        >TDS {{ displayKpis().tds | number: '1.2-2' }} / TWF {{ displayKpis().twf | number: '1.2-2' }}</span
+      >
+    </article>
+  </div>
+
+  <div class="status-tabs" role="tablist" aria-label="Remuneration status">
+    @for (tab of statusTabs; track tab.key) {
+      <button
+        type="button"
+        class="btn btn--ghost"
+        role="tab"
+        [class.btn--active]="status() === tab.key"
+        [attr.aria-selected]="status() === tab.key"
+        (click)="setStatus(tab.key)"
+      >
+        {{ tab.label }}
+        <span class="status-tabs__count">{{ counts()[tab.key] | number }}</span>
+      </button>
+    }
+  </div>
 
   <form class="filters" (ngSubmit)="search()">
-    <label class="field">
-      <span>Year</span>
-      <select
-        name="year"
-        [ngModel]="filters.year"
-        (ngModelChange)="onYearChange($event)"
-        [disabled]="loadingFilters()"
-        required
-      >
-        @for (y of years(); track y) {
-          <option [value]="y">{{ y }}</option>
-        }
-      </select>
-    </label>
     <label class="field field--wide">
       <span>Subject</span>
-      <select
-        name="subject"
-        [(ngModel)]="filters.subject"
-        (ngModelChange)="search()"
-        [disabled]="loadingFilters()"
-      >
-        <option value="">-- Select --</option>
+      <select name="subject" [(ngModel)]="filters.subject" [disabled]="loadingFilters()">
+        <option value="">-- All Subjects --</option>
         @for (s of subjects(); track s) {
           <option [value]="s">{{ s }}</option>
         }
@@ -33,21 +62,16 @@
     </label>
     <label class="field">
       <span>Nature of Appointment</span>
-      <select
-        name="nature"
-        [(ngModel)]="filters.nature"
-        (ngModelChange)="search()"
-        [disabled]="loadingFilters()"
-      >
-        <option value="">-- Select --</option>
+      <select name="nature" [(ngModel)]="filters.nature" [disabled]="loadingFilters()">
+        <option value="">-- All --</option>
         @for (n of natures(); track n) {
           <option [value]="n">{{ n }}</option>
         }
       </select>
     </label>
     <label class="field">
-      <span>Evl Code</span>
-      <input type="text" name="evlCode" [(ngModel)]="filters.evlCode" placeholder="Evl Code" autocomplete="off" />
+      <span>EVL Code</span>
+      <input type="text" name="evlCode" [(ngModel)]="filters.evlCode" placeholder="Optional" autocomplete="off" />
     </label>
     <label class="field field--search">
       <span>Search</span>
@@ -64,9 +88,6 @@
     <div class="filters__actions">
       <button type="submit" class="btn btn--search" [disabled]="loading() || loadingFilters()">Search</button>
       <button type="button" class="btn btn--reset" (click)="reset()" [disabled]="loading()">Reset</button>
-      <button type="button" class="btn btn--excel" (click)="exportExcel()" [disabled]="!filteredRows().length">
-        Export To Excel
-      </button>
     </div>
   </form>
 
@@ -76,496 +97,94 @@
 
   @if (loading() || loadingFilters()) {
     <p class="page__text">Loading remuneration report…</p>
-  } @else {
-    <div class="toolbar">
-      <span class="toolbar__count">
-        Total: {{ filteredRows().length }}
-        @if (searchQuery().trim()) {
-          <span class="toolbar__muted">of {{ rows().length }}</span>
-        }
-      </span>
+  } @else if (!filteredRows().length) {
+    <div class="empty-state" role="status">
+      <p class="empty-state__text">No examiners for this status / filter.</p>
     </div>
-
+  } @else {
     <div class="table-wrap">
       <table class="grid">
         <thead>
           <tr>
+            <th rowspan="2">#</th>
+            <th rowspan="2">Evaluator Code</th>
             <th rowspan="2">Examiner Name</th>
-            <th rowspan="2">Examiner College Name</th>
             <th rowspan="2">Nature of Appointment</th>
             <th rowspan="2">Subject</th>
-            <th rowspan="2">Bank Acc. No</th>
-            <th rowspan="2">IFSC</th>
+            <th rowspan="2">Bank Acc. No &amp; IFSC</th>
             <th colspan="2">Total Copies</th>
-            <th colspan="2">Remuneration</th>
+            <th colspan="3">Remuneration</th>
+            <th rowspan="2">TWF (5%)</th>
+            <th rowspan="2">Amount</th>
             <th rowspan="2">DA</th>
             <th rowspan="2">TA</th>
-            <th rowspan="2">Paper Setter</th>
-            <th rowspan="2">Grand Total</th>
-            <th rowspan="2">Status</th>
-            <th rowspan="2">Action</th>
           </tr>
           <tr>
             <th>UG</th>
             <th>PG</th>
             <th>UG</th>
             <th>PG</th>
+            <th>Total</th>
           </tr>
         </thead>
         <tbody>
-          @for (row of pagedRows(); track row.evlCode + '-' + (row.subject || '') + '-' + $index) {
-            <tr [class.row--verified]="row.verified">
-              <td>{{ row.examinerName || '—' }}</td>
-              <td>{{ row.examinerCollege || '—' }}</td>
-              <td>{{ row.natureOfAppointment || '—' }}</td>
-              <td>{{ row.subject || '—' }}</td>
-              <td>{{ row.bankAccNo || '—' }}</td>
-              <td>{{ row.ifsc || '—' }}</td>
-              <td class="num">{{ row.totalCopiesUg }}</td>
-              <td class="num">{{ row.totalCopiesPg }}</td>
-              <td class="num">{{ row.remunerationUg }}</td>
-              <td class="num">{{ row.remunerationPg }}</td>
-              <td class="cell-edit">
-                <span class="num">{{ row.da }}</span>
-                @if (row.canEdit) {
-                  <button
-                    type="button"
-                    class="btn btn--edit"
-                    title="Update DA"
-                    (click)="editAllowance(row, 'da')"
-                    [disabled]="isSaving(row, 'da')"
-                  >
-                    Edit
-                  </button>
-                }
-              </td>
-              <td class="cell-edit">
-                <span class="num">{{ row.ta }}</span>
-                @if (row.canEdit) {
-                  <button
-                    type="button"
-                    class="btn btn--edit"
-                    title="Update TA"
-                    (click)="editAllowance(row, 'ta')"
-                    [disabled]="isSaving(row, 'ta')"
-                  >
-                    Edit
-                  </button>
-                }
-              </td>
-              <td class="cell-edit">
-                <span class="num">{{ row.paperSetter }}</span>
-                @if (row.canEdit) {
-                  <button
-                    type="button"
-                    class="btn btn--edit"
-                    title="Update Paper Setter"
-                    (click)="editAllowance(row, 'paperSetter')"
-                    [disabled]="isSaving(row, 'paperSetter')"
-                  >
-                    Edit
-                  </button>
-                }
-              </td>
-              <td class="num"><strong>{{ row.grandTotal | number: '1.2-2' }}</strong></td>
-              <td>
-                <span class="badge" [class.badge--ok]="row.verified" [class.badge--pending]="!row.verified">
-                  {{ row.verified ? 'Verified' : 'Unverified' }}
-                </span>
-              </td>
-              <td class="actions">
-                <button type="button" class="btn btn--view" (click)="viewBill(row)" [disabled]="!row.evlCode">
-                  View Bill Details
-                </button>
-                <button
-                  type="button"
-                  class="btn"
-                  [class.btn--verify]="!row.verified"
-                  [class.btn--unverify]="row.verified"
-                  (click)="toggleVerified(row)"
-                  [disabled]="!row.evlCode || isSaving(row, 'verify')"
-                >
-                  {{ row.verified ? 'Unverify' : 'Verify' }}
-                </button>
-              </td>
-            </tr>
-          } @empty {
+          @for (r of pagedRows(); track r.evlCode; let i = $index) {
             <tr>
-              <td colspan="16" class="empty">No examiners found for these filters.</td>
+              <td>{{ pageStart() + i }}</td>
+              <td>{{ r.evlCode || '—' }}</td>
+              <td>{{ r.examinerName || '—' }}</td>
+              <td>{{ r.natureOfAppointment || '—' }}</td>
+              <td>{{ r.subject || '—' }}</td>
+              <td>
+                <div>{{ r.bankAccNo || '—' }}</div>
+                <div class="muted">{{ r.ifsc || '' }}</div>
+              </td>
+              <td class="num">{{ r.totalCopiesUg | number }}</td>
+              <td class="num">{{ r.totalCopiesPg | number }}</td>
+              <td class="num">{{ r.remunerationUg | number: '1.2-2' }}</td>
+              <td class="num">{{ r.remunerationPg | number: '1.2-2' }}</td>
+              <td class="num">{{ r.remunerationTotal | number: '1.2-2' }}</td>
+              <td class="num">{{ r.twf | number: '1.2-2' }}</td>
+              <td class="num">{{ r.amount | number: '1.2-2' }}</td>
+              <td class="num">{{ r.da | number: '1.2-2' }}</td>
+              <td class="num">
+                @if (r.taLabel) {
+                  <span [title]="(r.ta | number: '1.2-2') ?? ''">{{ r.taLabel }}</span>
+                } @else {
+                  {{ r.ta | number: '1.2-2' }}
+                }
+              </td>
             </tr>
           }
         </tbody>
       </table>
     </div>
 
-    @if (filteredRows().length) {
-      <div class="pager">
-        <span>
-          Showing {{ pageStart() }}–{{ pageEnd() }} of {{ filteredRows().length }}
-        </span>
-        <div class="pager__actions">
-          <button type="button" class="btn btn--ghost" (click)="firstPage()" [disabled]="page() <= 1">First</button>
-          <button type="button" class="btn btn--ghost" (click)="prevPage()" [disabled]="page() <= 1">Prev</button>
-          <span>Page {{ page() }} / {{ totalPages() }} · Total: {{ filteredRows().length | number }}</span>
-          <button type="button" class="btn btn--ghost" (click)="nextPage()" [disabled]="page() >= totalPages()">Next</button>
-          <button type="button" class="btn btn--ghost" (click)="lastPage()" [disabled]="page() >= totalPages()">Last</button>
-        </div>
-      </div>
-    }
-  }
-
-  @if (billLoading() || bill() || billError()) {
-    <div class="modal" role="dialog" aria-modal="true" aria-label="Bill details" (click)="closeBill()">
-      <div class="modal__panel modal__panel--bill" (click)="$event.stopPropagation()">
-        <header class="modal__head">
-          <div>
-            <p class="modal__crumb">Examiner Remuneration Report &gt; Bill Details</p>
-            <h2>View Bill Details</h2>
-          </div>
-          <div class="modal__actions">
-            @if (bill()) {
-              <button type="button" class="btn btn--primary" (click)="printBill()">Print Bill</button>
-            }
-            <button type="button" class="btn btn--ghost" (click)="closeBill()">Back</button>
-            <button type="button" class="modal__close" (click)="closeBill()" aria-label="Close">×</button>
-          </div>
-        </header>
-
-        @if (billLoading()) {
-          <p class="page__text">Loading bill…</p>
-        } @else if (billError()) {
-          <p class="page__error">{{ billError() }}</p>
-        } @else if (bill()) {
-          <!-- Page 1: Travel Allowance Bill (portal) -->
-          <article class="ta-bill">
-            <header class="ta-bill__uni">वीर बहादुर सिंह पूर्वांचल विश्वविद्यालय, जौनपुर</header>
-            <h3 class="ta-bill__title">यात्रा भत्ता देयक</h3>
-
-            <div class="ta-bill__top">
-              <div>
-                <div><b>परीक्षक रजिस्ट्रेशन नं :</b> {{ spaced(bill()!.profile.evaluatorCode) }}</div>
-                <div><b>विषय :</b> {{ bill()!.profile.subject || '—' }}</div>
-              </div>
-              <div>
-                <div><b>पैन नं. :</b> {{ spaced(bill()!.profile.panNo) }}</div>
-                <div><b>आई.एफ.एस.सी. कोड :</b> {{ spaced(bill()!.profile.ifsc) }}</div>
-                <div>
-                  <b>बैंक का नाम :</b>
-                  {{ bill()!.profile.bankName || '—' }}
-                  @if (bill()!.profile.bankBranch) {
-                    , {{ bill()!.profile.bankBranch }}
-                  }
-                </div>
-                <div><b>खाता संख्या :</b> {{ spaced(bill()!.profile.bankAccNo) }}</div>
-                <div><b>मोबाइल नं. :</b> {{ spaced(bill()!.profile.mobileNo) }}</div>
-              </div>
-            </div>
-
-            <p class="ta-bill__line">
-              <b>1. नाम :</b> {{ bill()!.profile.name || '—' }}
-            </p>
-            <p class="ta-bill__line">
-              <b>2. पद और पता :</b>
-              {{ bill()!.profile.designation || '' }}
-              @if (bill()!.profile.designation && bill()!.profile.college) {
-                ,
-              }
-              {{ bill()!.profile.college || '' }}
-              @if (bill()!.profile.address) {
-                , {{ bill()!.profile.address }}
-              }
-            </p>
-            <p class="ta-bill__line"><b>3. यात्रा का विवरण :</b></p>
-
-            <div class="table-wrap table-wrap--bill">
-              <table class="ta-bill__grid">
-                <thead>
-                  <tr>
-                    <th colspan="2">प्रस्थान</th>
-                    <th colspan="2">आगमन</th>
-                    <th rowspan="2">यात्रा का साधन व श्रेणी</th>
-                    <th rowspan="2">किराया रेल / वायुयान</th>
-                    <th rowspan="2">अनुमानित व्यय दर</th>
-                    <th rowspan="2">सड़क भत्ता</th>
-                    <th colspan="2">ठहरने का भत्ता</th>
-                    <th colspan="2">योग</th>
-                  </tr>
-                  <tr>
-                    <th>स्थान</th>
-                    <th>तिथि</th>
-                    <th>स्थान</th>
-                    <th>तिथि</th>
-                    <th>दिन</th>
-                    <th>राशि</th>
-                    <th>रु०</th>
-                    <th>पै०</th>
-                  </tr>
-                  <tr class="ta-bill__nums">
-                    <th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th><th>9</th><th>10</th><th>11</th><th>12</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (i of taBlankRows; track i) {
-                    <tr>
-                      <td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>
-                      <td></td>
-                      <td class="num">
-                        @if (i === 0 && (bill()!.summary?.da || 0) > 0) {
-                          {{ bill()!.summary!.da | number: '1.2-2' }}
-                        }
-                      </td>
-                      <td class="num">
-                        @if (i === 0) {
-                          {{ ((bill()!.summary?.da || 0) + (bill()!.summary?.ta || 0)) | number: '1.2-2' }}
-                        }
-                      </td>
-                      <td></td>
-                    </tr>
-                  }
-                  <tr>
-                    <td colspan="10" class="ta-bill__total-label">योग</td>
-                    <td class="num">
-                      <strong>{{ ((bill()!.summary?.da || 0) + (bill()!.summary?.ta || 0)) | number: '1.2-2' }}</strong>
-                    </td>
-                    <td></td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            <p class="ta-bill__cert">
-              प्रमाणित किया जाता है कि उपर्युक्त विवरण मेरी जानकारी एवं विश्वास के अनुसार सही है तथा यात्रा का व्यय
-              यथासंभव कम से कम किया गया है।
-            </p>
-            <p class="ta-bill__claim">
-              <b>राशि रु०</b>
-              {{ ((bill()!.summary?.da || 0) + (bill()!.summary?.ta || 0)) | number: '1.2-2' }}
-              ({{ amountInWords((bill()!.summary?.da || 0) + (bill()!.summary?.ta || 0)) }})
-            </p>
-            <div class="ta-bill__sign">हस्ताक्षर</div>
-          </article>
-
-          <!-- Page 2: Evaluation Remuneration Annexure (portal) -->
-          <article class="annexure">
-            <header class="annexure__header">
-              <h3>Veer Bahadur Singh Purvanchal University, Jaunpur</h3>
-              <span class="annexure__badge">ANNEXURE — EVALUATION REMUNERATION</span>
-            </header>
-
-            <table class="annexure__meta">
-              <tbody>
-                <tr>
-                  <td>
-                    <span>Evaluator Code</span>
-                    <strong>{{ bill()!.profile.evaluatorCode || '—' }}</strong>
-                  </td>
-                  <td>
-                    <span>Bill Date</span>
-                    <strong>{{ bill()!.billDate || '—' }}</strong>
-                  </td>
-                  <td>
-                    <span>Examiner Name</span>
-                    <strong>{{ bill()!.profile.name || '—' }}</strong>
-                  </td>
-                  <td>
-                    <span>Subject</span>
-                    <strong>{{ bill()!.profile.subject || '—' }}</strong>
-                  </td>
-                </tr>
-                <tr>
-                  <td colspan="2">
-                    <span>College</span>
-                    <strong>{{ bill()!.profile.college || '—' }}</strong>
-                  </td>
-                  <td>
-                    <span>Nature of Appointment</span>
-                    <strong>{{ bill()!.profile.natureOfAppointment || '—' }}</strong>
-                  </td>
-                  <td>
-                    <span>PAN No</span>
-                    <strong>{{ bill()!.profile.panNo || '—' }}</strong>
-                  </td>
-                </tr>
-                <tr>
-                  <td colspan="2">
-                    <span>Bank / A/c No.</span>
-                    <strong>
-                      A/c No. {{ bill()!.profile.bankAccNo || '—' }}, IFSC:
-                      {{ bill()!.profile.ifsc || '—' }}
-                    </strong>
-                  </td>
-                  <td colspan="2">
-                    <span>Mobile</span>
-                    <strong>{{ bill()!.profile.mobileNo || '—' }}</strong>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-
-            @if (bill()!.ug) {
-              <h4 class="annexure__section">
-                COPIES EVALUATED — UG ({{ bill()!.ug!.lotCount }} LOT(S), RS {{ bill()!.ug!.rate }} PER COPY)
-              </h4>
-              <div class="table-wrap table-wrap--bill">
-                <table class="annexure__lots">
-                  <thead>
-                    <tr>
-                      <th>S.No</th>
-                      <th>Lot No</th>
-                      <th>Course</th>
-                      <th>Year</th>
-                      <th>Paper</th>
-                      <th>Allotted</th>
-                      <th>Received</th>
-                      <th>Copies</th>
-                      <th>Returned</th>
-                      <th>Net</th>
-                      <th>Rate</th>
-                      <th>Amount (Rs)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (lot of bill()!.ug!.lots; track lot.lotNo + '-' + (lot.paperCode || '') + '-ug-' + $index) {
-                      <tr>
-                        <td>{{ $index + 1 }}</td>
-                        <td>{{ lot.lotNo || '—' }}</td>
-                        <td>{{ lot.course || '—' }}</td>
-                        <td>{{ lot.year || '—' }}</td>
-                        <td>{{ lot.paperCode || '' }} {{ lot.paperName || '' }}</td>
-                        <td>{{ lot.dateAllot || '—' }}</td>
-                        <td>{{ lot.dateReceived || '—' }}</td>
-                        <td class="num">{{ lot.totalCopies }}</td>
-                        <td class="num">{{ lot.returnCopies }}</td>
-                        <td class="num">{{ lot.netCopies }}</td>
-                        <td class="num">{{ lot.rate }}</td>
-                        <td class="num">{{ lot.amount | number: '1.2-2' }}</td>
-                      </tr>
-                    } @empty {
-                      <tr>
-                        <td colspan="12" class="empty">No UG lots.</td>
-                      </tr>
-                    }
-                  </tbody>
-                  <tfoot>
-                    <tr>
-                      <td colspan="7">
-                        <strong>
-                          UG Total: {{ bill()!.ug!.copies }} (Copies) | {{ bill()!.ug!.returned }} (Returned) |
-                          {{ bill()!.ug!.net }} (Net) | {{ bill()!.ug!.amount | number: '1.2-2' }} (Total Amount)
-                        </strong>
-                      </td>
-                      <td class="num">{{ bill()!.ug!.copies }}</td>
-                      <td class="num">{{ bill()!.ug!.returned }}</td>
-                      <td class="num">{{ bill()!.ug!.net }}</td>
-                      <td></td>
-                      <td class="num"><strong>{{ bill()!.ug!.amount | number: '1.2-2' }}</strong></td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            }
-
-            @if (bill()!.pg && bill()!.pg!.lotCount > 0) {
-              <h4 class="annexure__section">
-                COPIES EVALUATED — PG ({{ bill()!.pg!.lotCount }} LOT(S), RS {{ bill()!.pg!.rate }} PER COPY)
-              </h4>
-              <div class="table-wrap table-wrap--bill">
-                <table class="annexure__lots">
-                  <thead>
-                    <tr>
-                      <th>S.No</th>
-                      <th>Lot No</th>
-                      <th>Course</th>
-                      <th>Year</th>
-                      <th>Paper</th>
-                      <th>Allotted</th>
-                      <th>Received</th>
-                      <th>Copies</th>
-                      <th>Returned</th>
-                      <th>Net</th>
-                      <th>Rate</th>
-                      <th>Amount (Rs)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (lot of bill()!.pg!.lots; track lot.lotNo + '-' + (lot.paperCode || '') + '-pg-' + $index) {
-                      <tr>
-                        <td>{{ $index + 1 }}</td>
-                        <td>{{ lot.lotNo || '—' }}</td>
-                        <td>{{ lot.course || '—' }}</td>
-                        <td>{{ lot.year || '—' }}</td>
-                        <td>{{ lot.paperCode || '' }} {{ lot.paperName || '' }}</td>
-                        <td>{{ lot.dateAllot || '—' }}</td>
-                        <td>{{ lot.dateReceived || '—' }}</td>
-                        <td class="num">{{ lot.totalCopies }}</td>
-                        <td class="num">{{ lot.returnCopies }}</td>
-                        <td class="num">{{ lot.netCopies }}</td>
-                        <td class="num">{{ lot.rate }}</td>
-                        <td class="num">{{ lot.amount | number: '1.2-2' }}</td>
-                      </tr>
-                    }
-                  </tbody>
-                  <tfoot>
-                    <tr>
-                      <td colspan="7">
-                        <strong>
-                          PG Total: {{ bill()!.pg!.copies }} (Copies) | {{ bill()!.pg!.returned }} (Returned) |
-                          {{ bill()!.pg!.net }} (Net) | {{ bill()!.pg!.amount | number: '1.2-2' }} (Total Amount)
-                        </strong>
-                      </td>
-                      <td class="num">{{ bill()!.pg!.copies }}</td>
-                      <td class="num">{{ bill()!.pg!.returned }}</td>
-                      <td class="num">{{ bill()!.pg!.net }}</td>
-                      <td></td>
-                      <td class="num"><strong>{{ bill()!.pg!.amount | number: '1.2-2' }}</strong></td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            }
-
-            <table class="annexure__summary">
-              <tbody>
-                <tr>
-                  <td>Remuneration UG ({{ bill()!.ug?.net || 0 }} copies)</td>
-                  <td class="num">{{ (bill()!.summary?.remunerationUg ?? 0) | number: '1.2-2' }}</td>
-                </tr>
-                <tr>
-                  <td>Remuneration PG ({{ bill()!.pg?.net || 0 }} copies)</td>
-                  <td class="num">{{ (bill()!.summary?.remunerationPg ?? 0) | number: '1.2-2' }}</td>
-                </tr>
-                <tr>
-                  <td>Dearness Allowance (DA)</td>
-                  <td class="num">{{ (bill()!.summary?.da ?? 0) | number: '1.2-2' }}</td>
-                </tr>
-                <tr>
-                  <td>Travelling Allowance (TA)</td>
-                  <td class="num">{{ (bill()!.summary?.ta ?? 0) | number: '1.2-2' }}</td>
-                </tr>
-                <tr>
-                  <td>Paper Setter</td>
-                  <td class="num">{{ (bill()!.summary?.paperSetter ?? 0) | number: '1.2-2' }}</td>
-                </tr>
-                <tr class="annexure__grand">
-                  <td>Grand Total (Rs)</td>
-                  <td class="num">{{ (bill()!.summary?.grandTotal ?? bill()!.totalAmount) | number: '1.2-2' }}</td>
-                </tr>
-              </tbody>
-            </table>
-
-            <p class="annexure__words">
-              <strong>Amount in words:</strong>
-              {{ amountInWords(bill()!.summary?.grandTotal ?? bill()!.totalAmount) }}
-            </p>
-
-            <div class="annexure__signs">
-              <div>Examiner's Signature</div>
-              <div>Checked By</div>
-              <div>Coordinator Signature</div>
-              <div>Controller of Examinations</div>
-            </div>
-          </article>
+    <div class="pager">
+      <div class="pager__info">
+        Showing {{ pageStart() }}–{{ pageEnd() }} of {{ filteredRows().length | number }}
+        @if (searchQuery().trim()) {
+          <span>(filtered from {{ rows().length | number }})</span>
         }
+      </div>
+      <div class="pager__controls">
+        <label class="pager__size">
+          <span>Rows</span>
+          <select [ngModel]="pageSizeSelectValue()" (ngModelChange)="onPageSizeChange($event)" name="pageSize">
+            @for (size of pageSizeOptions; track size) {
+              <option [ngValue]="size">{{ pageSizeLabel(size) }}</option>
+            }
+          </select>
+        </label>
+        <button type="button" class="btn btn--ghost" (click)="firstPage()" [disabled]="page() <= 1">First</button>
+        <button type="button" class="btn btn--ghost" (click)="prevPage()" [disabled]="page() <= 1">Previous</button>
+        <span class="pager__page">Page {{ page() }} / {{ totalPages() }}</span>
+        <button type="button" class="btn btn--ghost" (click)="nextPage()" [disabled]="page() >= totalPages()">
+          Next
+        </button>
+        <button type="button" class="btn btn--ghost" (click)="lastPage()" [disabled]="page() >= totalPages()">
+          Last
+        </button>
       </div>
     </div>
   }

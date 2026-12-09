@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute } from '@angular/router';
+import { timeout, TimeoutError } from 'rxjs';
 import { DASHBOARD_DATA } from '../../dashboard/data/dashboard.data';
 import { AuthService } from '../auth.service';
 
@@ -12,7 +13,6 @@ import { AuthService } from '../auth.service';
 })
 export class LoginComponent {
   private readonly auth = inject(AuthService);
-  private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
 
   protected readonly university = DASHBOARD_DATA.university;
@@ -31,8 +31,11 @@ export class LoginComponent {
     }
     this.submitting.set(true);
     this.error.set('');
-    this.auth.login(email.trim(), password).subscribe({
-      next: () => this.router.navigateByUrl(this.returnUrl()),
+    this.auth.login(email.trim(), password).pipe(timeout(20000)).subscribe({
+      next: () => {
+        // Full navigation so a stuck router cannot leave the button on "Signing in…".
+        window.location.assign(this.returnUrl());
+      },
       error: (err: unknown) => {
         this.submitting.set(false);
         this.error.set(messageFor(err));
@@ -48,10 +51,15 @@ export class LoginComponent {
 }
 
 function messageFor(err: unknown): string {
+  if (err instanceof TimeoutError) {
+    return 'Sign-in timed out. Check that the API is running on port 5010, then try again.';
+  }
   if (err instanceof HttpErrorResponse) {
     if (err.status === 401) return 'Incorrect email or password.';
     if (err.status === 429) return 'Too many failed attempts. Please try again in 15 minutes.';
-    if (err.status === 0 || err.status >= 500) return 'The server is not reachable. Please try again shortly.';
+    if (err.status === 0 || err.status >= 500) {
+      return 'The server is not reachable. Start the backend (port 5010) and try again.';
+    }
   }
   return 'Could not sign in. Please try again.';
 }

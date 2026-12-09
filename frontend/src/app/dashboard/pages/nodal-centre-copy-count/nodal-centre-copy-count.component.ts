@@ -63,7 +63,6 @@ const EMPTY_SUMMARY: ReportSummary = { nodalCentres: 0, totalCopies: 0, totalCen
 export class NodalCentreCopyCountComponent implements OnInit {
   private readonly http = inject(HttpClient);
 
-  /** Exam dates, newest first (as in the portal dropdown). */
   protected readonly dates = signal<string[]>([]);
   protected readonly examDate = signal('');
   protected readonly nodalFilter = signal('');
@@ -75,6 +74,10 @@ export class NodalCentreCopyCountComponent implements OnInit {
   protected readonly loading = signal(false);
   protected readonly error = signal('');
   protected readonly searched = signal(false);
+  protected readonly page = signal(1);
+  /** 0 = All rows on one page. */
+  protected readonly pageSize = signal(25);
+  protected readonly pageSizeOptions: Array<number | 'all'> = [10, 25, 50, 'all'];
 
   protected readonly visible = computed(() => {
     const code = this.nodalFilter();
@@ -84,7 +87,6 @@ export class NodalCentreCopyCountComponent implements OnInit {
     );
   });
 
-  /** KPIs follow the filters, like the portal. */
   protected readonly visibleSummary = computed<ReportSummary>(() => {
     const list = this.visible();
     if (list.length === this.nodalCentres().length) return this.summary();
@@ -99,13 +101,42 @@ export class NodalCentreCopyCountComponent implements OnInit {
   });
 
   protected readonly maxCopies = computed(() =>
-    this.nodalCentres().reduce((m, n) => Math.max(m, n.totalCopies), 0)
+    this.visible().reduce((m, n) => Math.max(m, n.totalCopies), 0)
   );
 
   protected readonly allExpanded = computed(() => {
-    const list = this.visible();
+    const list = this.pagedRows();
     const open = this.expanded();
     return list.length > 0 && list.every((n) => open.has(n.nodalCentreCode));
+  });
+
+  protected readonly effectivePageSize = computed(() => {
+    const size = this.pageSize();
+    if (size === 0) return Math.max(this.visible().length, 1);
+    return size;
+  });
+
+  protected readonly totalPages = computed(() => {
+    const total = this.visible().length;
+    const size = this.effectivePageSize();
+    return total === 0 ? 1 : Math.ceil(total / size);
+  });
+
+  protected readonly pagedRows = computed(() => {
+    const size = this.effectivePageSize();
+    const current = Math.min(this.page(), this.totalPages());
+    const start = (current - 1) * size;
+    return this.visible().slice(start, start + size);
+  });
+
+  protected readonly pageStart = computed(() => {
+    if (!this.visible().length) return 0;
+    return (Math.min(this.page(), this.totalPages()) - 1) * this.effectivePageSize() + 1;
+  });
+
+  protected readonly pageEnd = computed(() => {
+    if (!this.visible().length) return 0;
+    return Math.min(this.pageStart() + this.effectivePageSize() - 1, this.visible().length);
   });
 
   ngOnInit(): void {
@@ -115,15 +146,55 @@ export class NodalCentreCopyCountComponent implements OnInit {
   protected onExamDateChange(value: string): void {
     if (!value || value === this.examDate()) return;
     this.examDate.set(value);
+    this.page.set(1);
     this.loadReport();
   }
 
   protected onNodalChange(value: string): void {
     this.nodalFilter.set(value);
+    this.page.set(1);
+    this.expanded.set(new Set());
   }
 
   protected onSearchChange(value: string): void {
     this.searchQuery.set(value);
+    this.page.set(1);
+    this.expanded.set(new Set());
+  }
+
+  protected onPageSizeChange(value: number | 'all' | string): void {
+    if (value === 'all' || value === 'All') this.pageSize.set(0);
+    else this.pageSize.set(Number(value) || 25);
+    this.page.set(1);
+    this.expanded.set(new Set());
+  }
+
+  protected pageSizeLabel(size: number | 'all'): string {
+    return size === 'all' ? 'All' : String(size);
+  }
+
+  protected pageSizeSelectValue(): number | 'all' {
+    return this.pageSize() === 0 ? 'all' : this.pageSize();
+  }
+
+  protected firstPage(): void {
+    this.page.set(1);
+    this.expanded.set(new Set());
+  }
+
+  protected prevPage(): void {
+    this.page.update((p) => Math.max(1, p - 1));
+    this.expanded.set(new Set());
+  }
+
+  protected nextPage(): void {
+    this.page.update((p) => Math.min(this.totalPages(), p + 1));
+    this.expanded.set(new Set());
+  }
+
+  protected lastPage(): void {
+    this.page.set(this.totalPages());
+    this.expanded.set(new Set());
   }
 
   protected isOpen(n: NodalCentre): boolean {
@@ -138,14 +209,25 @@ export class NodalCentreCopyCountComponent implements OnInit {
   }
 
   protected toggleAll(): void {
-    this.expanded.set(
-      this.allExpanded() ? new Set() : new Set(this.visible().map((n) => n.nodalCentreCode))
-    );
+    const pageCodes = this.pagedRows().map((n) => n.nodalCentreCode);
+    if (this.allExpanded()) {
+      const next = new Set(this.expanded());
+      for (const code of pageCodes) next.delete(code);
+      this.expanded.set(next);
+      return;
+    }
+    const next = new Set(this.expanded());
+    for (const code of pageCodes) next.add(code);
+    this.expanded.set(next);
   }
 
   protected barWidth(n: NodalCentre): number {
     const max = this.maxCopies();
-    return max ? Math.max(n.totalCopies ? 2 : 0, Math.round((n.totalCopies / max) * 100)) : 0;
+    return max ? Math.max(n.totalCopies ? 4 : 0, Math.round((n.totalCopies / max) * 100)) : 0;
+  }
+
+  protected paperPreview(n: NodalCentre, limit = 2): Paper[] {
+    return n.papers.slice(0, limit);
   }
 
   protected displayDate(iso: string): string {
@@ -166,7 +248,8 @@ export class NodalCentreCopyCountComponent implements OnInit {
   }
 
   protected print(): void {
-    if (!this.allExpanded()) this.toggleAll();
+    const allCodes = new Set(this.visible().map((n) => n.nodalCentreCode));
+    this.expanded.set(allCodes);
     setTimeout(() => window.print(), 50);
   }
 
@@ -184,7 +267,9 @@ export class NodalCentreCopyCountComponent implements OnInit {
     const rows: string[] = [];
     for (const n of list) {
       for (const c of n.centres) {
-        const papers = c.papers.map((p) => `${p.paperCode}-${p.subject ?? ''}- ${p.copies}`).join('<br style="mso-data-placement:same-cell;" />');
+        const papers = c.papers
+          .map((p) => `${p.paperCode}-${p.subject ?? ''}- ${p.copies}`)
+          .join('<br style="mso-data-placement:same-cell;" />');
         rows.push(`<tr>
           <td style="${td}text-align:center;">${n.sno}</td>
           <td style="${td}mso-number-format:'\\@';">${esc(n.nodalCentreCode)}</td>
@@ -259,12 +344,12 @@ export class NodalCentreCopyCountComponent implements OnInit {
     this.loading.set(true);
     this.error.set('');
     this.expanded.set(new Set());
+    this.page.set(1);
     const params = new HttpParams().set('examDate', examDate);
     this.http
       .get<ReportResponse>(`${environment.apiUrl}/dashboard/nodal-centre-copy-count`, { params })
       .subscribe({
         next: (res) => {
-          // Ignore a late answer for a date that is no longer selected.
           if (res.examDate !== this.examDate()) return;
           const list = res.nodalCentres ?? [];
           this.nodalCentres.set(list);
@@ -286,7 +371,6 @@ export class NodalCentreCopyCountComponent implements OnInit {
   }
 }
 
-/** Prefer today's exam date; else the nearest past one; else the first upcoming one. */
 function pickDefaultExamDate(asc: string[]): string {
   if (!asc.length) return '';
   const now = new Date();

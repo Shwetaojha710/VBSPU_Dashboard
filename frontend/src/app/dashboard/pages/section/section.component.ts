@@ -6,6 +6,18 @@ import { StatDetailComponent } from '../../components/stat-detail/stat-detail.co
 import { DashboardStore } from '../../data/dashboard-store.service';
 import { DASHBOARD_DATA } from '../../data/dashboard.data';
 import { matchSearchEntries } from '../../data/search-index';
+import { NavItem } from '../../dashboard.models';
+
+function findNavItem(items: NavItem[], path: string): NavItem | undefined {
+  for (const item of items) {
+    if (item.path === path) return item;
+    if (item.children?.length) {
+      const nested = findNavItem(item.children, path);
+      if (nested) return nested;
+    }
+  }
+  return undefined;
+}
 
 /**
  * Section pages: the database breakdown for sections that a stat card links to, a placeholder
@@ -30,11 +42,12 @@ export class SectionComponent {
     initialValue: ''
   });
 
-  protected readonly item = computed(() =>
-    [...DASHBOARD_DATA.navigation, ...DASHBOARD_DATA.header.user.menu, ...DASHBOARD_DATA.header.actions].find(
-      (n) => n.path === this.path()
-    )
-  );
+  protected readonly item = computed(() => {
+    const path = this.path();
+    const fromNav = findNavItem(DASHBOARD_DATA.navigation, path);
+    if (fromNav) return fromNav;
+    return [...DASHBOARD_DATA.header.user.menu, ...DASHBOARD_DATA.header.actions].find((n) => n.path === path);
+  });
 
   /** Stat card (with live figures) whose link opens this section, if any. */
   protected readonly metric = computed(() => this.store.data().stats.find((c) => c.link === this.path()));

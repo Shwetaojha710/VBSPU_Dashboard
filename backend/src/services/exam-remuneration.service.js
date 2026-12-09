@@ -1,27 +1,12 @@
-const { getPool, getWritePool, getPool3, getWritePool3, sql } = require('../config/db');
+const { getPool3, sql } = require('../config/db');
 
 /**
- * Examiner Remuneration Report — dbo.GetExaminerRenumerationReport + AllowanceUpdate.
- * Portal (/Admin/ExaminerRemunerationReport) has no year filter and reads the active
- * evaluation DB. Year 2027+ → PU_2027; older years → PracticalEvaluation.
- * LOT.[DATE] is stubbed as 1900 in these DBs, so we never filter by YEAR(DATE).
+ * Examiner Remuneration Report — portal mirror (read-only SELECT).
+ * Source: http://103.163.166.62/Admin/ExaminerRenumerationReport?Status=P
+ * Data: PU_2027 GetExaminerRenumerationReport + tbl_ExaminerRemunerationApproval
+ *       + Lot_Allotment DA days + tbl_LotAllotAllowance TA km.
+ * No inserts/updates — dashboard only selects and displays.
  */
-
-/** Session year → DB pool (portal live data for 2027 is on PU_2027). */
-const resolveYear = (raw) => {
-  const n = Number(String(raw || '').trim());
-  if (Number.isFinite(n) && n >= 2024) return n;
-  return new Date().getFullYear();
-};
-
-const poolForYear = async (year) => (resolveYear(year) >= 2027 ? getPool3() : getPool());
-const writePoolForYear = async (year) => (resolveYear(year) >= 2027 ? getWritePool3() : getWritePool());
-
-const ALLOWANCE_TYPES = {
-  da: 'DearnessAllowance',
-  ta: 'TravellingAllowance',
-  paperSetter: 'PaperSetter',
-};
 
 const clean = (value) => {
   if (value == null) return null;
@@ -34,83 +19,19 @@ const num = (value) => {
   return Number.isFinite(n) ? n : 0;
 };
 
-let verifyTableReady;
-const ensureVerificationTable = async (pool) => {
-  if (verifyTableReady) return;
-  await pool.request().query(`
-    IF OBJECT_ID('dbo.TblAllowanceVerification', 'U') IS NULL
-    BEGIN
-      CREATE TABLE dbo.TblAllowanceVerification (
-        EvaluatorCode varchar(80) NOT NULL PRIMARY KEY,
-        IsVerified bit NOT NULL CONSTRAINT DF_TblAllowanceVerification_IsVerified DEFAULT(0),
-        VerifiedAt datetime NULL,
-        VerifiedBy varchar(200) NULL,
-        UpdatedAt datetime NOT NULL CONSTRAINT DF_TblAllowanceVerification_UpdatedAt DEFAULT (DATEADD(MINUTE, 330, GETUTCDATE()))
-      );
-    END
-  `);
-  verifyTableReady = true;
-};
+const round2 = (value) => Math.round((num(value) + Number.EPSILON) * 100) / 100;
 
-const mapRow = (r, verifiedMap = new Map()) => {
-  const copiesUg = num(r.TotalCopiesUG);
-  const copiesPg = num(r.TotalCopiesPG);
-  const remUg = num(r.RenumerationUG);
-  const remPg = num(r.RenumerationPG);
-  const da = num(r.DA);
-  const ta = num(r.TravelingAllowance);
-  const paperSetter = num(r.PaperSetter);
-  const code = clean(r.EVL_Code);
-  const verified = code ? Boolean(verifiedMap.get(code.toUpperCase())) : false;
-  return {
-    evlCode: code,
-    examinerName: clean(r.tname),
-    examinerCollege: clean(r.ExaminerCollege),
-    natureOfAppointment: clean(r.NatureCollege),
-    subject: clean(r.Subject),
-    bankAccNo: clean(r.BankAcno),
-    ifsc: clean(r.IFSC),
-    totalCopiesUg: copiesUg,
-    totalCopiesPg: copiesPg,
-    returnCopies: num(r.ReturnCopies),
-    remunerationUg: remUg,
-    remunerationPg: remPg,
-    da,
-    ta,
-    paperSetter,
-    grandTotal: remUg + remPg + da + ta + paperSetter,
-    verified,
-    canEdit: !verified,
-  };
-};
+const isInternal = (nature) => /INTERNAL/i.test(String(nature || ''));
+const isAidedOrGov = (nature) => /AIDED|GOVERNMENT/i.test(String(nature || ''));
+const isSelfFinance = (nature) => /SELF\s*FINANCE/i.test(String(nature || '').replace(/\s+/g, ' '));
+const daRate = (nature) => (isSelfFinance(nature) ? 540 : 600);
 
-const loadVerifiedMap = async (pool, codes) => {
-  const map = new Map();
-  const list = [...new Set(codes.map((c) => String(c || '').trim().toUpperCase()).filter(Boolean))];
-  if (!list.length) return map;
-
-  await ensureVerificationTable(pool);
-  // Chunk IN list to avoid huge parameter lists
-  const chunkSize = 400;
-  for (let i = 0; i < list.length; i += chunkSize) {
-    const chunk = list.slice(i, i + chunkSize);
-    const req = pool.request();
-    const placeholders = chunk
-      .map((code, idx) => {
-        req.input(`c${idx}`, sql.VarChar(80), code);
-        return `@c${idx}`;
-      })
-      .join(',');
-    const result = await req.query(`
-      SELECT UPPER(LTRIM(RTRIM(EvaluatorCode))) AS code, IsVerified
-      FROM dbo.TblAllowanceVerification WITH (NOLOCK)
-      WHERE UPPER(LTRIM(RTRIM(EvaluatorCode))) IN (${placeholders})
-    `);
-    for (const row of result.recordset || []) {
-      map.set(row.code, Boolean(row.IsVerified));
-    }
-  }
-  return map;
+const normalizeStatus = (approvalStatus) => {
+  if (!approvalStatus) return 'P';
+  const s = String(approvalStatus).trim().toUpperCase();
+  if (s === 'D') return 'P'; // declined → treat as pending again (portal)
+  if (['P', 'C', 'S', 'A'].includes(s)) return s;
+  return 'P';
 };
 
 const loadSubjectNatureFilters = async (pool) => {
@@ -136,29 +57,17 @@ const loadSubjectNatureFilters = async (pool) => {
   };
 };
 
-const getFilters = async (filters = {}) => {
-  const year = resolveYear(filters.year || 2027);
-  const pool = await poolForYear(year);
+const getFilters = async () => {
+  const pool = await getPool3();
   const { subjects, natures } = await loadSubjectNatureFilters(pool);
-
-  const currentYear = new Date().getFullYear();
-  const endYear = Math.max(currentYear, 2027);
-  const yearList = [];
-  for (let y = endYear; y >= 2024; y -= 1) yearList.push(String(y));
-
-  // Default to 2027 when present — that matches portal live remuneration (PU_2027).
-  const defaultYear = yearList.includes('2027') ? '2027' : String(currentYear);
-
   return {
     subjects,
     natures,
-    years: yearList,
-    defaultYear,
-    database: year >= 2027 ? 'PU_2027' : 'PracticalEvaluation',
+    database: 'PU_2027',
+    defaultStatus: 'P',
   };
 };
 
-/** Portal-identical: GetExaminerRenumerationReport on the year DB (no LOT.DATE year filter). */
 const executeReportSp = async (pool, { examinerCode, subject, nature }) => {
   const result = await pool
     .request()
@@ -169,39 +78,222 @@ const executeReportSp = async (pool, { examinerCode, subject, nature }) => {
   return result.recordset || [];
 };
 
+const loadApprovalMap = async (pool) => {
+  const result = await pool.request().execute('dbo.Proc_GetExaminerRemunerationApproval');
+  const map = new Map();
+  for (const r of result.recordset || []) {
+    const code = clean(r.EvaluatorCode);
+    if (!code) continue;
+    map.set(code.toUpperCase(), {
+      status: clean(r.Status),
+      remark: clean(r.Remark),
+      voucherNo: clean(r.VoucherNo),
+      da: r.DA != null ? num(r.DA) : null,
+      ta: r.TA != null ? num(r.TA) : null,
+      grossAmount: r.GrossAmount != null ? num(r.GrossAmount) : null,
+      tds: r.TDS != null ? num(r.TDS) : null,
+      twf: r.TWF != null ? num(r.TWF) : null,
+      netAmount: r.NetAmount != null ? num(r.NetAmount) : null,
+      twfWaived: Boolean(r.TWFWaived),
+      twfApplied: Boolean(r.TWFApplied),
+      tdsWaived: Boolean(r.TDSWaived),
+      tdsApplied: Boolean(r.TDSApplied),
+    });
+  }
+  return map;
+};
+
+/** Distinct allot days with NoOfCopies > 30 — same rule as Proc_ExaminerDACalculate @Action=1. */
+const loadDaDaysMap = async (pool) => {
+  const result = await pool.request().query(`
+    SELECT LTRIM(RTRIM(LA.ExaminerCode)) AS ExaminerCode,
+           COUNT(DISTINCT CAST(LA.AllotDate AS DATE)) AS TotalDays
+    FROM dbo.Lot_Allotment LA WITH (NOLOCK)
+    WHERE ISNULL(LTRIM(RTRIM(LA.ExaminerCode)), '') <> ''
+      AND LA.AllotDate IS NOT NULL
+      AND ISNULL(LA.NoOfCopies, 0) > 30
+    GROUP BY LTRIM(RTRIM(LA.ExaminerCode))
+  `);
+  const map = new Map();
+  for (const r of result.recordset || []) {
+    map.set(String(r.ExaminerCode).trim().toUpperCase(), num(r.TotalDays));
+  }
+  return map;
+};
+
+/** Sum of TA distances from tbl_LotAllotAllowance (portal: "{km} km × ₹5"). */
+const loadTaKmMap = async (pool) => {
+  const result = await pool.request().query(`
+    SELECT LTRIM(RTRIM(ExaminerCode)) AS ExaminerCode,
+           SUM(CASE WHEN AllowanceType = 'TA' THEN ISNULL(Distance, 0) ELSE 0 END) AS taKm
+    FROM dbo.tbl_LotAllotAllowance WITH (NOLOCK)
+    GROUP BY LTRIM(RTRIM(ExaminerCode))
+  `);
+  const map = new Map();
+  for (const r of result.recordset || []) {
+    map.set(String(r.ExaminerCode).trim().toUpperCase(), num(r.taKm));
+  }
+  return map;
+};
+
+const computeRow = (raw, approval, daDays, taKm) => {
+  const code = clean(raw.EVL_Code);
+  const key = (code || '').toUpperCase();
+  const nature = clean(raw.NatureCollege);
+  const remUg = num(raw.RenumerationUG);
+  const remPg = num(raw.RenumerationPG);
+  const remTotal = remUg + remPg;
+  const copiesUg = num(raw.TotalCopiesUG);
+  const copiesPg = num(raw.TotalCopiesPG);
+  const paperSetter = num(raw.PaperSetter);
+  const spDa = num(raw.DA);
+  const spTa = num(raw.TravelingAllowance);
+
+  const status = normalizeStatus(approval?.status);
+  const hasStoredAmounts =
+    approval &&
+    ['C', 'S', 'A'].includes(status) &&
+    (approval.grossAmount != null || approval.da != null || approval.ta != null);
+
+  // Portal TWF/TDS rules (pending / default before account edits)
+  const twfDefault = isInternal(nature) ? round2(remTotal * 0.05) : 0;
+  const tdsDefault = isAidedOrGov(nature) ? round2(remTotal * 0.1) : 0;
+
+  // DA: use tblAllowance when set; else Proc_ExaminerDACalculate rule
+  const calcDa = (daDays || 0) * daRate(nature);
+  const displayDa = spDa > 0 ? spDa : calcDa;
+  const kpiDa = hasStoredAmounts && approval.da != null ? num(approval.da) : spDa > 0 ? spDa : calcDa;
+
+  // TA: km × ₹5 (portal label); fall back to tblAllowance TA
+  const km = num(taKm);
+  const calcTa = round2(km * 5);
+  const displayTa = calcTa > 0 ? calcTa : spTa;
+  const kpiTa = hasStoredAmounts && approval.ta != null ? num(approval.ta) : calcTa > 0 ? calcTa : spTa;
+  const taLabel = km > 0 ? `${km} km × ₹5` : null;
+
+  const twf = hasStoredAmounts && approval.twf != null ? num(approval.twf) : twfDefault;
+  const tds = hasStoredAmounts && approval.tds != null ? num(approval.tds) : tdsDefault;
+  const amount = round2(remTotal - twf); // rem after TWF (portal Amount column)
+
+  let gross;
+  let net;
+  if (hasStoredAmounts && approval.grossAmount != null) {
+    gross = num(approval.grossAmount);
+    net = approval.netAmount != null ? num(approval.netAmount) : round2(gross - tds);
+  } else {
+    gross = round2(remTotal - twf + kpiDa + kpiTa + paperSetter);
+    net = round2(gross - tds);
+  }
+
+  return {
+    evlCode: code,
+    examinerName: clean(raw.tname),
+    examinerCollege: clean(raw.ExaminerCollege),
+    natureOfAppointment: nature,
+    subject: clean(raw.Subject),
+    bankAccNo: clean(raw.BankAcno)?.replace(/^[`']+/, '') || null,
+    ifsc: clean(raw.IFSC),
+    totalCopiesUg: copiesUg,
+    totalCopiesPg: copiesPg,
+    totalCopies: copiesUg + copiesPg,
+    returnCopies: num(raw.ReturnCopies),
+    remunerationUg: remUg,
+    remunerationPg: remPg,
+    remunerationTotal: remTotal,
+    twf,
+    amount,
+    da: displayDa,
+    daKpi: kpiDa,
+    ta: displayTa,
+    taKpi: kpiTa,
+    taKm: km,
+    taLabel,
+    paperSetter,
+    grossAmount: gross,
+    tds,
+    netAmount: net,
+    status,
+    voucherNo: approval?.voucherNo || null,
+    remark: approval?.remark || null,
+  };
+};
+
+const emptyKpis = () => ({
+  examiners: 0,
+  copies: 0,
+  copiesUg: 0,
+  copiesPg: 0,
+  grossAmount: 0,
+  netAmount: 0,
+  tds: 0,
+  twf: 0,
+});
+
+const buildKpis = (rows) => {
+  const k = emptyKpis();
+  for (const r of rows) {
+    k.examiners += 1;
+    k.copiesUg += num(r.totalCopiesUg);
+    k.copiesPg += num(r.totalCopiesPg);
+    k.copies += num(r.totalCopies);
+    k.grossAmount = round2(k.grossAmount + num(r.grossAmount));
+    k.netAmount = round2(k.netAmount + num(r.netAmount));
+    k.tds = round2(k.tds + num(r.tds));
+    k.twf = round2(k.twf + num(r.twf));
+  }
+  return k;
+};
+
 const getReport = async (filters = {}) => {
   const examinerCode = String(filters.examinerCode || filters.evlCode || '').trim();
   const subject = String(filters.subject || '').trim();
   const nature = String(filters.nature || filters.natureOfAppointment || '').trim();
-  const year = String(filters.year || resolveYear(2027));
-  const yearNum = resolveYear(year);
+  const statusFilter = String(filters.status || 'P').trim().toUpperCase() || 'P';
 
-  const pool = await poolForYear(yearNum);
-  const raw = await executeReportSp(pool, { examinerCode, subject, nature });
+  const pool = await getPool3();
+  const [raw, approvalMap, daDaysMap, taKmMap] = await Promise.all([
+    executeReportSp(pool, { examinerCode, subject, nature }),
+    loadApprovalMap(pool),
+    loadDaDaysMap(pool),
+    loadTaKmMap(pool),
+  ]);
 
-  const verifiedMap = await loadVerifiedMap(
-    pool,
-    raw.map((r) => r.EVL_Code)
-  ).catch((err) => {
-    console.error('Remuneration verify lookup failed:', err.message);
-    return new Map();
+  const allRows = raw.map((r) => {
+    const code = clean(r.EVL_Code);
+    const key = (code || '').toUpperCase();
+    return computeRow(r, approvalMap.get(key) || null, daDaysMap.get(key) || 0, taKmMap.get(key) || 0);
   });
 
-  const rows = raw.map((r) => mapRow(r, verifiedMap));
+  const counts = { P: 0, C: 0, S: 0, A: 0, ALL: allRows.length };
+  for (const r of allRows) {
+    if (counts[r.status] != null) counts[r.status] += 1;
+  }
+
+  const rows =
+    statusFilter === 'ALL' || statusFilter === ''
+      ? allRows
+      : allRows.filter((r) => r.status === statusFilter);
+
+  // KPIs for the active status tab (portal cards follow Status=)
+  const kpis = buildKpis(rows);
+
   return {
     totalRecord: rows.length,
+    counts,
+    kpis,
     filters: {
       examinerCode,
       subject,
       nature,
-      year: String(yearNum),
-      database: yearNum >= 2027 ? 'PU_2027' : 'PracticalEvaluation',
+      status: statusFilter === 'ALL' ? 'ALL' : statusFilter,
+      database: 'PU_2027',
     },
     rows,
   };
 };
 
-const getBillDetails = async (examinerCode, year) => {
+/** Read-only bill view (same SPs as before; no edits). */
+const getBillDetails = async (examinerCode) => {
   const code = String(examinerCode || '').trim();
   if (!code) {
     const err = new Error('Examiner code required');
@@ -209,13 +301,11 @@ const getBillDetails = async (examinerCode, year) => {
     throw err;
   }
 
-  const yearNum = resolveYear(year || 2027);
-  const pool = await poolForYear(yearNum);
-  const [profileResult, lotsResult, verifiedMap, report] = await Promise.all([
+  const pool = await getPool3();
+  const [profileResult, lotsResult, report] = await Promise.all([
     pool.request().input('ExaminerCode', sql.VarChar(20), code).execute('Proc_ExaminerBillProfile'),
     pool.request().input('ExaminerCode', sql.VarChar(20), code).execute('Proc_ExaminerBillDetails'),
-    loadVerifiedMap(pool, [code]).catch(() => new Map()),
-    getReport({ examinerCode: code, year: String(yearNum) }),
+    getReport({ examinerCode: code, status: 'ALL' }),
   ]);
 
   const p = profileResult.recordset?.[0] || {};
@@ -244,15 +334,13 @@ const getBillDetails = async (examinerCode, year) => {
   const ugLots = lots.filter((l) => !isPg(l.level));
   const sumLots = (list, key) => list.reduce((n, row) => n + num(row[key]), 0);
 
-  // Prefer lot-wise bill amounts (portal annexure); fall back to report SP totals.
   const remunerationUg = sumLots(ugLots, 'amount') || reportRow?.remunerationUg || 0;
   const remunerationPg = sumLots(pgLots, 'amount') || reportRow?.remunerationPg || 0;
-  const da = reportRow?.da ?? 0;
-  const ta = reportRow?.ta ?? 0;
+  const da = reportRow?.daKpi ?? reportRow?.da ?? 0;
+  const ta = reportRow?.taKpi ?? reportRow?.ta ?? 0;
   const paperSetter = reportRow?.paperSetter ?? 0;
-  const grandTotal = remunerationUg + remunerationPg + da + ta + paperSetter;
+  const grandTotal = reportRow?.grossAmount ?? remunerationUg + remunerationPg + da + ta + paperSetter;
 
-  const verified = Boolean(verifiedMap.get(code.toUpperCase()));
   return {
     billDate: new Date().toLocaleDateString('en-GB').split('/').join('-'),
     profile: {
@@ -295,102 +383,19 @@ const getBillDetails = async (examinerCode, year) => {
       da,
       ta,
       paperSetter,
+      twf: reportRow?.twf || 0,
+      tds: reportRow?.tds || 0,
+      grossAmount: reportRow?.grossAmount || grandTotal,
+      netAmount: reportRow?.netAmount || grandTotal,
       grandTotal,
     },
     totalAmount: grandTotal,
-    verified,
-    canEdit: !verified,
+    status: reportRow?.status || 'P',
   };
-};
-
-const assertEditable = async (pool, examinerCode) => {
-  await ensureVerificationTable(pool);
-  const result = await pool
-    .request()
-    .input('code', sql.VarChar(80), examinerCode)
-    .query(`
-      SELECT TOP 1 IsVerified
-      FROM dbo.TblAllowanceVerification WITH (NOLOCK)
-      WHERE UPPER(LTRIM(RTRIM(EvaluatorCode))) = UPPER(LTRIM(RTRIM(@code)))
-    `);
-  if (result.recordset?.[0]?.IsVerified) {
-    const err = new Error('This examiner bill is verified. Unverify to edit DA / TA / Paper Setter.');
-    err.status = 409;
-    throw err;
-  }
-};
-
-const updateAllowance = async ({ examinerCode, field, amount, year }) => {
-  const code = String(examinerCode || '').trim();
-  const type = ALLOWANCE_TYPES[String(field || '').trim()];
-  const value = Number(amount);
-  if (!code || !type || !Number.isFinite(value) || value < 0) {
-    const err = new Error('Valid examinerCode, field (da|ta|paperSetter), and amount required');
-    err.status = 400;
-    throw err;
-  }
-
-  const pool = await writePoolForYear(year || 2027);
-  await assertEditable(pool, code);
-
-  const result = await pool
-    .request()
-    .input('EvalutaorCode', sql.VarChar(80), code)
-    .input('TravellingAllowance', sql.Decimal(18, 2), type === 'TravellingAllowance' ? value : 0)
-    .input('PaperSetter', sql.Decimal(18, 2), type === 'PaperSetter' ? value : 0)
-    .input('Type', sql.VarChar(90), type)
-    .input('DearnessAllowance', sql.Decimal(18, 2), type === 'DearnessAllowance' ? value : 0)
-    .execute('AllowanceUpdate');
-
-  const message = result.recordset?.[0]?.Message || 'Updated';
-  return { ok: true, examinerCode: code, field, amount: value, message };
-};
-
-const setVerified = async ({ examinerCode, verified, verifiedBy, year }) => {
-  const code = String(examinerCode || '').trim();
-  if (!code) {
-    const err = new Error('Examiner code required');
-    err.status = 400;
-    throw err;
-  }
-  const isVerified = Boolean(verified);
-  const by = String(verifiedBy || '').trim().slice(0, 200) || null;
-
-  const pool = await writePoolForYear(year || 2027);
-  await ensureVerificationTable(pool);
-  await pool
-    .request()
-    .input('code', sql.VarChar(80), code)
-    .input('verified', sql.Bit, isVerified ? 1 : 0)
-    .input('by', sql.VarChar(200), by)
-    .query(`
-      MERGE dbo.TblAllowanceVerification AS target
-      USING (SELECT @code AS EvaluatorCode) AS src
-        ON UPPER(LTRIM(RTRIM(target.EvaluatorCode))) = UPPER(LTRIM(RTRIM(src.EvaluatorCode)))
-      WHEN MATCHED THEN
-        UPDATE SET
-          IsVerified = @verified,
-          VerifiedAt = CASE WHEN @verified = 1 THEN DATEADD(MINUTE, 330, GETUTCDATE()) ELSE NULL END,
-          VerifiedBy = CASE WHEN @verified = 1 THEN @by ELSE NULL END,
-          UpdatedAt = DATEADD(MINUTE, 330, GETUTCDATE())
-      WHEN NOT MATCHED THEN
-        INSERT (EvaluatorCode, IsVerified, VerifiedAt, VerifiedBy, UpdatedAt)
-        VALUES (
-          @code,
-          @verified,
-          CASE WHEN @verified = 1 THEN DATEADD(MINUTE, 330, GETUTCDATE()) ELSE NULL END,
-          CASE WHEN @verified = 1 THEN @by ELSE NULL END,
-          DATEADD(MINUTE, 330, GETUTCDATE())
-        );
-    `);
-
-  return { ok: true, examinerCode: code, verified: isVerified };
 };
 
 module.exports = {
   getFilters,
   getReport,
   getBillDetails,
-  updateAllowance,
-  setVerified,
 };

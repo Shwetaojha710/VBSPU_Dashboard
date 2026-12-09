@@ -1,56 +1,234 @@
 :host {
   display: block;
   width: calc(var(--sidebar-width) + 1px);
+  height: 100%;
   background: var(--color-sidebar);
   border-right: 1px solid var(--color-border-soft);
+  overflow: hidden;
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.sidebar__filter {
+  flex: 0 0 auto;
+  padding: 12px 12px 8px;
+}
+
+.sidebar__filter-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.sidebar__filter-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.sidebar__filter-icon {
+  position: absolute;
+  left: 9px;
+  color: rgba(255, 255, 255, 0.65);
+  pointer-events: none;
+}
+
+.sidebar__filter-input {
+  width: 100%;
+  height: 34px;
+  padding: 0 28px 0 30px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.18);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+
+  &::placeholder {
+    color: rgba(255, 255, 255, 0.55);
+  }
+
+  &:focus {
+    outline: 2px solid rgba(255, 255, 255, 0.55);
+    outline-offset: 1px;
+  }
+}
+
+.sidebar__filter-clear {
+  position: absolute;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.12);
+  }
 }
 
 .sidebar__list {
+  flex: 1 1 auto;
+  min-height: 0;
   margin: 0;
-  padding: 15px 0 0;
+  padding: 4px 0 18px;
   list-style: none;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.35) transparent;
+
+  &::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.35);
+    border-radius: 999px;
+  }
+}
+
+.sidebar__group {
+  margin: 0;
+}
+
+.sidebar__row {
+  position: relative;
+  display: flex;
+  align-items: center;
 }
 
 .sidebar__item {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 19px;
-  width: 200px;
-  min-height: 34px;
-  margin: 0 0 5px 10px;
-  padding: 4px 6px 4px 10px;
-  border-radius: 6px;
-  color: var(--color-text-sidebar);
-  font-size: 14.5px;
-  line-height: 20px;
+  gap: 12px;
+  width: calc(100% - 16px);
+  min-height: 36px;
+  margin: 0 0 4px 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 14px;
+  line-height: 18px;
   text-decoration: none;
   cursor: pointer;
 
+  &:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+  }
+
   &:focus-visible {
-    outline: 2px solid var(--color-text-inverse);
+    outline: 2px solid #fff;
     outline-offset: -2px;
   }
 }
 
+.sidebar__item--parent {
+  width: calc(100% - 46px);
+  margin-right: 0;
+  padding-right: 8px;
+}
+
+.sidebar__item--child {
+  width: calc(100% - 20px);
+  margin: 0 0 3px 16px;
+  padding: 5px 8px 5px 12px;
+  gap: 10px;
+  border-left: 2px solid rgba(255, 255, 255, 0.18);
+  border-radius: 0 8px 8px 0;
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.78);
+}
+
 .sidebar__item--active {
-  background: var(--color-sidebar-active);
-  color: var(--color-text-inverse);
+  background: #9b6bc4;
+  color: #fff;
   font-weight: 700;
+  box-shadow: inset 3px 0 0 #fff;
+}
+
+.sidebar__item--child.sidebar__item--active {
+  background: #9b6bc4;
+  border-left-color: #fff;
+}
+
+.sidebar__item--exact.sidebar__item--parent:not(.sidebar__item--active) {
+  background: rgba(255, 255, 255, 0.1);
 }
 
 .sidebar__label {
   min-width: 0;
+  flex: 1;
 }
 
 .sidebar__label--dense {
-  font-size: 13px;
-  white-space: nowrap;
+  font-size: 12.5px;
+  line-height: 16px;
+}
+
+.sidebar__toggle {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin: 0 8px 4px 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.8);
+  cursor: pointer;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+  }
+
+  &:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: -2px;
+  }
 }
 
 .sidebar__chevron {
+  transition: transform 0.15s ease;
+}
+
+.sidebar__chevron--open {
+  transform: rotate(90deg);
+}
+
+.sidebar__chevron--static {
   position: absolute;
   top: 50%;
-  right: 5px;
+  right: 8px;
   transform: translateY(-50%);
+}
+
+.sidebar__children {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.sidebar__empty {
+  margin: 12px;
+  padding: 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.15);
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 12.5px;
+  line-height: 1.4;
 }

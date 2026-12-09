@@ -8,6 +8,7 @@ import { ExamEvaluatorsComponent } from './dashboard/pages/exam-evaluators/exam-
 import { ExamScheduleComponent } from './dashboard/pages/exam-schedule/exam-schedule.component';
 import { ExamAttendanceComponent } from './dashboard/pages/exam-attendance/exam-attendance.component';
 import { ExamRemunerationComponent } from './dashboard/pages/exam-remuneration/exam-remuneration.component';
+import { ExaminerSubjectCopyComponent } from './dashboard/pages/examiner-subject-copy/examiner-subject-copy.component';
 import { CopyScanStatusComponent } from './dashboard/pages/copy-scan-status/copy-scan-status.component';
 import { AttendanceVerificationSummaryComponent } from './dashboard/pages/attendance-verification-summary/attendance-verification-summary.component';
 import { TopCentreMeetingWiseComponent } from './dashboard/pages/top-centre-meeting-wise/top-centre-meeting-wise.component';
@@ -49,6 +50,11 @@ export const routes: Routes = [
         path: 'exam-remuneration',
         component: ExamRemunerationComponent,
         title: 'Examiner Remuneration Report – VBSPU Dashboard'
+      },
+      {
+        path: 'examiner-subject-copy',
+        component: ExaminerSubjectCopyComponent,
+        title: 'Examiner Subject wise Copy Count – VBSPU Dashboard'
       },
       {
         path: 'copy-scan-status',

@@ -13,6 +13,7 @@ const attendanceVerificationSummaryService = require('../services/attendance-ver
 const topCentreMeetingWiseService = require('../services/top-centre-meeting-wise.service');
 const remunerationSummaryService = require('../services/remuneration-summary.service');
 const nodalCentreCopyCountService = require('../services/nodal-centre-copy-count.service');
+const examinerSubjectCopyService = require('../services/examiner-subject-copy.service');
 const ApiError = require('../utils/ApiError');
 
 const getSummary = async (req, res, next) => {
@@ -198,7 +199,7 @@ const getExamAttendance = async (req, res, next) => {
 
 const getExamRemunerationFilters = async (req, res, next) => {
   try {
-    res.status(200).json(await examRemunerationService.getFilters({ year: req.query.year }));
+    res.status(200).json(await examRemunerationService.getFilters());
   } catch (err) {
     console.error('Exam remuneration filters failed:', err.message);
     next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
@@ -212,7 +213,7 @@ const getExamRemuneration = async (req, res, next) => {
         examinerCode: req.query.examinerCode || req.query.evlCode,
         subject: req.query.subject,
         nature: req.query.nature || req.query.natureOfAppointment,
-        year: req.query.year,
+        status: req.query.status || 'P',
       })
     );
   } catch (err) {
@@ -223,9 +224,7 @@ const getExamRemuneration = async (req, res, next) => {
 
 const getExamRemunerationBill = async (req, res, next) => {
   try {
-    res.status(200).json(
-      await examRemunerationService.getBillDetails(req.params.examinerCode, req.query.year)
-    );
+    res.status(200).json(await examRemunerationService.getBillDetails(req.params.examinerCode));
   } catch (err) {
     if (err.status === 400) {
       return next(new ApiError(400, 'Valid examiner code required'));
@@ -235,26 +234,9 @@ const getExamRemunerationBill = async (req, res, next) => {
   }
 };
 
-const updateExamRemunerationAllowance = async (req, res, next) => {
-  try {
-    res.status(200).json(
-      await examRemunerationService.updateAllowance({
-        examinerCode: req.params.examinerCode,
-        field: req.body?.field,
-        amount: req.body?.amount,
-        year: req.body?.year || req.query.year,
-      })
-    );
-  } catch (err) {
-    if (err.status === 400) {
-      return next(new ApiError(400, err.message));
-    }
-    if (err.status === 409) {
-      return next(new ApiError(409, err.message));
-    }
-    console.error('Exam remuneration allowance update failed:', err.message);
-    next(new ApiError(503, 'Could not update allowance'));
-  }
+/** Write endpoints disabled — portal mirror is SELECT-only. */
+const updateExamRemunerationAllowance = async (_req, res) => {
+  res.status(403).json({ message: 'Examiner Remuneration Report is read-only (select only).' });
 };
 
 const getAttendanceVerificationFilters = async (req, res, next) => {
@@ -329,23 +311,8 @@ const getCopyScanStatusDetails = async (req, res, next) => {
   }
 };
 
-const setExamRemunerationVerified = async (req, res, next) => {
-  try {
-    res.status(200).json(
-      await examRemunerationService.setVerified({
-        examinerCode: req.params.examinerCode,
-        verified: req.body?.verified,
-        verifiedBy: req.user?.email,
-        year: req.body?.year || req.query.year,
-      })
-    );
-  } catch (err) {
-    if (err.status === 400) {
-      return next(new ApiError(400, err.message));
-    }
-    console.error('Exam remuneration verify failed:', err.message);
-    next(new ApiError(503, 'Could not update verification'));
-  }
+const setExamRemunerationVerified = async (_req, res) => {
+  res.status(403).json({ message: 'Examiner Remuneration Report is read-only (select only).' });
 };
 
 const getTopCentreMeetingWiseFilters = async (req, res, next) => {
@@ -429,9 +396,36 @@ const getNodalCentreCopyCount = async (req, res, next) => {
   }
 };
 
+const getExaminerSubjectCopyFilters = async (req, res, next) => {
+  try {
+    res.status(200).json(await examinerSubjectCopyService.getFilters());
+  } catch (err) {
+    console.error('Examiner subject copy filters failed:', err.message);
+    next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
+  }
+};
+
+const getExaminerSubjectCopy = async (req, res, next) => {
+  try {
+    res.status(200).json(
+      await examinerSubjectCopyService.getReport({
+        examinerCode: req.query.examinerCode || req.query.evlCode,
+        subject: req.query.subject,
+        fromDate: req.query.fromDate || req.query.allotDateFrom,
+        toDate: req.query.toDate || req.query.allotDateTo,
+      })
+    );
+  } catch (err) {
+    console.error('Examiner subject copy report failed:', err.message);
+    next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
+  }
+};
+
 module.exports = {
   getNodalCentreCopyCountFilters,
   getNodalCentreCopyCount,
+  getExaminerSubjectCopyFilters,
+  getExaminerSubjectCopy,
   getSummary,
   getDetail,
   getExamStatus,

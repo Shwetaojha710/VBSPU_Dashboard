@@ -49,6 +49,8 @@ export interface NavItem {
   path: string;
   icon: IconName;
   hasChildren?: boolean;
+  /** Nested links shown when the group is expanded. */
+  children?: NavItem[];
   /** Long label set at the smaller size used in the design. */
   dense?: boolean;
 }

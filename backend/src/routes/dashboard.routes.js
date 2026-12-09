@@ -35,5 +35,7 @@ router.get('/remuneration-summary/filters', dashboardController.getRemunerationS
 router.get('/remuneration-summary', dashboardController.getRemunerationSummary);
 router.get('/nodal-centre-copy-count/filters', dashboardController.getNodalCentreCopyCountFilters);
 router.get('/nodal-centre-copy-count', dashboardController.getNodalCentreCopyCount);
+router.get('/examiner-subject-copy/filters', dashboardController.getExaminerSubjectCopyFilters);
+router.get('/examiner-subject-copy', dashboardController.getExaminerSubjectCopy);
 
 module.exports = router;

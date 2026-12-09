@@ -1,21 +1,95 @@
 <nav class="sidebar" aria-label="Main navigation">
+  <div class="sidebar__filter">
+    <label class="sidebar__filter-label" for="sidebar-filter">Find menu</label>
+    <div class="sidebar__filter-row">
+      <app-icon class="sidebar__filter-icon" name="search" [size]="14" [strokeWidth]="2" />
+      <input
+        id="sidebar-filter"
+        class="sidebar__filter-input"
+        type="search"
+        [value]="filterQuery()"
+        (input)="onFilterInput($any($event.target).value)"
+        placeholder="Search menu…"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      @if (filterQuery().trim()) {
+        <button type="button" class="sidebar__filter-clear" (click)="clearFilter()" aria-label="Clear menu search">
+          ×
+        </button>
+      }
+    </div>
+  </div>
+
   <ul class="sidebar__list">
-    @for (item of items(); track item.path) {
-      <li>
-        <a
-          class="sidebar__item"
-          [routerLink]="'/' + item.path"
-          routerLinkActive="sidebar__item--active"
-          [routerLinkActiveOptions]="{ exact: true }"
-          ariaCurrentWhenActive="page"
-        >
-          <app-icon class="sidebar__icon" [name]="item.icon" [size]="18" />
-          <span class="sidebar__label" [class.sidebar__label--dense]="item.dense">{{ item.label }}</span>
-          @if (item.hasChildren) {
-            <app-icon class="sidebar__chevron" name="chevron-right" [size]="12" [strokeWidth]="2" />
+    @for (item of visibleItems(); track item.path) {
+      <li class="sidebar__group" [class.sidebar__group--open]="isExpanded(item)">
+        @if (item.children?.length) {
+          <div class="sidebar__row">
+            <a
+              class="sidebar__item sidebar__item--parent"
+              [class.sidebar__item--active]="isGroupActive(item)"
+              [routerLink]="'/' + item.path"
+              routerLinkActive="sidebar__item--exact"
+              [routerLinkActiveOptions]="{ exact: true }"
+              ariaCurrentWhenActive="page"
+            >
+              <app-icon class="sidebar__icon" [name]="item.icon" [size]="18" />
+              <span class="sidebar__label" [class.sidebar__label--dense]="item.dense">{{ item.label }}</span>
+            </a>
+            <button
+              type="button"
+              class="sidebar__toggle"
+              [attr.aria-expanded]="isExpanded(item)"
+              [attr.aria-label]="(isExpanded(item) ? 'Collapse ' : 'Expand ') + item.label"
+              (click)="toggleGroup(item, $event)"
+            >
+              <app-icon
+                class="sidebar__chevron"
+                [class.sidebar__chevron--open]="isExpanded(item)"
+                name="chevron-right"
+                [size]="12"
+                [strokeWidth]="2"
+              />
+            </button>
+          </div>
+
+          @if (isExpanded(item)) {
+            <ul class="sidebar__children" role="group" [attr.aria-label]="item.label">
+              @for (child of item.children; track child.path) {
+                <li>
+                  <a
+                    class="sidebar__item sidebar__item--child"
+                    [routerLink]="'/' + child.path"
+                    routerLinkActive="sidebar__item--active"
+                    [routerLinkActiveOptions]="{ exact: true }"
+                    ariaCurrentWhenActive="page"
+                  >
+                    <app-icon class="sidebar__icon" [name]="child.icon" [size]="16" />
+                    <span class="sidebar__label sidebar__label--dense">{{ child.label }}</span>
+                  </a>
+                </li>
+              }
+            </ul>
           }
-        </a>
+        } @else {
+          <a
+            class="sidebar__item"
+            [routerLink]="'/' + item.path"
+            routerLinkActive="sidebar__item--active"
+            [routerLinkActiveOptions]="{ exact: true }"
+            ariaCurrentWhenActive="page"
+          >
+            <app-icon class="sidebar__icon" [name]="item.icon" [size]="18" />
+            <span class="sidebar__label" [class.sidebar__label--dense]="item.dense">{{ item.label }}</span>
+            @if (item.hasChildren) {
+              <app-icon class="sidebar__chevron sidebar__chevron--static" name="chevron-right" [size]="12" [strokeWidth]="2" />
+            }
+          </a>
+        }
       </li>
+    } @empty {
+      <li class="sidebar__empty">No menu match for “{{ filterQuery() }}”</li>
     }
   </ul>
 </nav>

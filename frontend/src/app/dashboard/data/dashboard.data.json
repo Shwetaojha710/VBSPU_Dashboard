@@ -62,57 +62,75 @@
       "label": "Exams & Certification",
       "path": "exams-certification",
       "icon": "box",
-      "hasChildren": true
-    },
-    {
-      "label": "Exam Supervision",
-      "path": "exam-supervision",
-      "icon": "clipboard-list"
-    },
-    {
-      "label": "Exam Evaluators",
-      "path": "exam-evaluators",
-      "icon": "clipboard-list"
-    },
-    {
-      "label": "Exam Schedule",
-      "path": "exam-schedule",
-      "icon": "clipboard-list"
-    },
-    {
-      "label": "Exam Attendance",
-      "path": "exam-attendance",
-      "icon": "clipboard-list"
-    },
-    {
-      "label": "Examiner Remuneration",
-      "path": "exam-remuneration",
-      "icon": "clipboard-list"
-    },
-    {
-      "label": "Remuneration Summary",
-      "path": "remuneration-summary",
-      "icon": "clipboard-list"
-    },
-    {
-      "label": "Copy Scan Status",
-      "path": "copy-scan-status",
-      "icon": "clipboard-list"
-    },
-    {
-      "label": "Attendance Verification Summary",
-      "path": "attendance-verification-summary",
-      "icon": "clipboard-list"
-    },
-    {
-      "label": "Top Centres Meeting Wise",
-      "path": "top-centre-meeting-wise",
-      "icon": "clipboard-list"
-    },
-    {
-      "label": "Nodal Centre Wise Copy Count",
-      "path": "nodal-centre-copy-count",
-      "icon": "clipboard-list"
+      "hasChildren": true,
+      "children": [
+        {
+          "label": "Exam Supervision",
+          "path": "exam-supervision",
+          "icon": "clipboard-check",
+          "dense": true
+        },
+        {
+          "label": "Exam Evaluators",
+          "path": "exam-evaluators",
+          "icon": "users",
+          "dense": true
+        },
+        {
+          "label": "Exam Schedule",
+          "path": "exam-schedule",
+          "icon": "calendar",
+          "dense": true
+        },
+        {
+          "label": "Exam Attendance",
+          "path": "exam-attendance",
+          "icon": "square-check",
+          "dense": true
+        },
+        {
+          "label": "Examiner Remuneration",
+          "path": "exam-remuneration",
+          "icon": "rupee",
+          "dense": true
+        },
+        {
+          "label": "Subject Copy Count",
+          "path": "examiner-subject-copy",
+          "icon": "file-text",
+          "dense": true
+        },
+        {
+          "label": "Remuneration Summary",
+          "path": "remuneration-summary",
+          "icon": "bar-chart",
+          "dense": true
+        },
+        {
+          "label": "Copy Scan Status",
+          "path": "copy-scan-status",
+          "icon": "layers",
+          "dense": true
+        },
+        {
+          "label": "Attendance Verification",
+          "path": "attendance-verification-summary",
+          "icon": "clipboard-list",
+          "dense": true
+        },
+        {
+          "label": "Top Centres Meeting Wise",
+          "path": "top-centre-meeting-wise",
+          "icon": "map-pin",
+          "dense": true
+        },
+        {
+          "label": "Nodal Centre Copy Count",
+          "path": "nodal-centre-copy-count",
+          "icon": "grid-squares",
+          "dense": true
+        }
+      ]
     },
     {
       "label": "AI Teaching & Faculty",

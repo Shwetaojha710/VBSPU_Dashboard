@@ -8,12 +8,22 @@ export interface SearchEntry {
   keywords?: string[];
 }
 
+/** Flatten nested sidebar groups so search can open child pages directly. */
+function flattenNav(items: typeof DASHBOARD_DATA.navigation): typeof DASHBOARD_DATA.navigation {
+  const out: typeof DASHBOARD_DATA.navigation = [];
+  for (const item of items) {
+    out.push(item);
+    if (item.children?.length) out.push(...flattenNav(item.children));
+  }
+  return out;
+}
+
 /** Everything the header search can find, each with the page it opens. */
 export const SEARCH_INDEX: SearchEntry[] = [
-  ...DASHBOARD_DATA.navigation.map((n) => ({
+  ...flattenNav(DASHBOARD_DATA.navigation).map((n) => ({
     label: n.label,
     path: n.path,
-    context: 'Section',
+    context: n.children?.length ? 'Section group' : 'Section',
     keywords: keywordsForNav(n.label, n.path)
   })),
   ...DASHBOARD_DATA.stats.map((s) => ({
@@ -106,6 +116,14 @@ function keywordsForNav(label: string, path: string): string[] {
     'exam-schedule': ['schedule', 'timetable', 'paper', 'meeting'],
     'exam-attendance': ['attendance', 'centre wise', 'feed', 'not feed'],
     'exam-remuneration': ['remuneration', 'renumeration', 'examiner bill', 'da', 'ta', 'copies', 'payment'],
+    'examiner-subject-copy': [
+      'examiner subject',
+      'subject wise copy',
+      'subject copy count',
+      'lot count',
+      'received copies',
+      'view bill'
+    ],
     'remuneration-summary': [
       'remuneration summary',
       'approval list',
