@@ -83,8 +83,12 @@ export class NodalCentreCopyCountComponent implements OnInit {
   protected readonly visible = computed(() => {
     const code = this.nodalFilter();
     const q = this.searchQuery().trim().toLowerCase();
+    // Hide "Not mapped in NodalCenterList" — only show mapped nodal centres.
     return this.nodalCentres().filter(
-      (n) => (!code || n.nodalCentreCode === code) && (!q || nodalMatches(n, q))
+      (n) =>
+        n.mapped &&
+        (!code || n.nodalCentreCode === code) &&
+        (!q || nodalMatches(n, q))
     );
   });
 
