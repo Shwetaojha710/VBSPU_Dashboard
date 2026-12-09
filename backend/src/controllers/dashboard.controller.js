@@ -198,7 +198,7 @@ const getExamAttendance = async (req, res, next) => {
 
 const getExamRemunerationFilters = async (req, res, next) => {
   try {
-    res.status(200).json(await examRemunerationService.getFilters());
+    res.status(200).json(await examRemunerationService.getFilters({ year: req.query.year }));
   } catch (err) {
     console.error('Exam remuneration filters failed:', err.message);
     next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
@@ -223,7 +223,9 @@ const getExamRemuneration = async (req, res, next) => {
 
 const getExamRemunerationBill = async (req, res, next) => {
   try {
-    res.status(200).json(await examRemunerationService.getBillDetails(req.params.examinerCode));
+    res.status(200).json(
+      await examRemunerationService.getBillDetails(req.params.examinerCode, req.query.year)
+    );
   } catch (err) {
     if (err.status === 400) {
       return next(new ApiError(400, 'Valid examiner code required'));
@@ -240,6 +242,7 @@ const updateExamRemunerationAllowance = async (req, res, next) => {
         examinerCode: req.params.examinerCode,
         field: req.body?.field,
         amount: req.body?.amount,
+        year: req.body?.year || req.query.year,
       })
     );
   } catch (err) {
@@ -333,6 +336,7 @@ const setExamRemunerationVerified = async (req, res, next) => {
         examinerCode: req.params.examinerCode,
         verified: req.body?.verified,
         verifiedBy: req.user?.email,
+        year: req.body?.year || req.query.year,
       })
     );
   } catch (err) {

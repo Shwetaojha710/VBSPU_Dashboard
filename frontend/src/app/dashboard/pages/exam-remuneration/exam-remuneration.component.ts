@@ -112,9 +112,11 @@ export class ExamRemunerationComponent implements OnInit {
   protected readonly billLoading = signal(false);
   protected readonly billError = signal('');
   protected readonly savingKey = signal('');
+  /** Empty travel-grid rows for portal-style यात्रा भत्ता देयक. */
+  protected readonly taBlankRows = [0, 1, 2, 3, 4, 5];
 
   protected filters = {
-    year: String(new Date().getFullYear()),
+    year: '2027',
     subject: '',
     nature: '',
     evlCode: ''
@@ -150,27 +152,14 @@ export class ExamRemunerationComponent implements OnInit {
   });
 
   ngOnInit(): void {
-    this.http
-      .get<{ subjects: string[]; natures: string[]; years: string[]; defaultYear?: string }>(
-        `${environment.apiUrl}/dashboard/exam-remuneration/filters`
-      )
-      .subscribe({
-        next: (res) => {
-          this.subjects.set(res.subjects ?? []);
-          this.natures.set(res.natures ?? []);
-          this.years.set(res.years ?? []);
-          const current = String(res.defaultYear || new Date().getFullYear());
-          if (!this.filters.year || !res.years?.includes(this.filters.year)) {
-            this.filters.year = res.years?.includes(current) ? current : res.years?.[0] || current;
-          }
-          this.loadingFilters.set(false);
-          this.search();
-        },
-        error: () => {
-          this.loadingFilters.set(false);
-          this.error.set('Could not load filter options.');
-        }
-      });
+    this.loadFilters(true);
+  }
+
+  protected onYearChange(year: string): void {
+    this.filters.year = year;
+    this.filters.subject = '';
+    this.filters.nature = '';
+    this.loadFilters(true);
   }
 
   protected search(): void {
@@ -200,11 +189,44 @@ export class ExamRemunerationComponent implements OnInit {
   }
 
   protected reset(): void {
-    const current = String(new Date().getFullYear());
-    const year = this.years().includes(current) ? current : this.years()[0] || current;
+    const year = this.years().includes('2027') ? '2027' : this.years()[0] || '2027';
     this.filters = { year, subject: '', nature: '', evlCode: '' };
     this.searchQuery.set('');
-    this.search();
+    this.loadFilters(true);
+  }
+
+  private loadFilters(thenSearch: boolean): void {
+    this.loadingFilters.set(true);
+    let params = new HttpParams();
+    if (this.filters.year.trim()) params = params.set('year', this.filters.year.trim());
+    this.http
+      .get<{ subjects: string[]; natures: string[]; years: string[]; defaultYear?: string }>(
+        `${environment.apiUrl}/dashboard/exam-remuneration/filters`,
+        { params }
+      )
+      .subscribe({
+        next: (res) => {
+          this.subjects.set(res.subjects ?? []);
+          this.natures.set(res.natures ?? []);
+          this.years.set(res.years ?? []);
+          const preferred = String(res.defaultYear || '2027');
+          if (!this.filters.year || !res.years?.includes(this.filters.year)) {
+            this.filters.year = res.years?.includes(preferred) ? preferred : res.years?.[0] || preferred;
+          }
+          if (this.filters.subject && !res.subjects?.includes(this.filters.subject)) {
+            this.filters.subject = '';
+          }
+          if (this.filters.nature && !res.natures?.includes(this.filters.nature)) {
+            this.filters.nature = '';
+          }
+          this.loadingFilters.set(false);
+          if (thenSearch) this.search();
+        },
+        error: () => {
+          this.loadingFilters.set(false);
+          this.error.set('Could not load filter options.');
+        }
+      });
   }
 
   protected onSearchChange(value: string): void {
@@ -293,16 +315,21 @@ export class ExamRemunerationComponent implements OnInit {
     this.bill.set(null);
     this.billError.set('');
     this.billLoading.set(true);
-    this.http.get<BillDetails>(`${environment.apiUrl}/dashboard/exam-remuneration/${encodeURIComponent(code)}/bill`).subscribe({
-      next: (res) => {
-        this.bill.set(res);
-        this.billLoading.set(false);
-      },
-      error: () => {
-        this.billLoading.set(false);
-        this.billError.set('Could not load bill details.');
-      }
-    });
+    const params = new HttpParams().set('year', this.filters.year || '2027');
+    this.http
+      .get<BillDetails>(`${environment.apiUrl}/dashboard/exam-remuneration/${encodeURIComponent(code)}/bill`, {
+        params
+      })
+      .subscribe({
+        next: (res) => {
+          this.bill.set(res);
+          this.billLoading.set(false);
+        },
+        error: () => {
+          this.billLoading.set(false);
+          this.billError.set('Could not load bill details.');
+        }
+      });
   }
 
   protected closeBill(): void {
@@ -315,10 +342,20 @@ export class ExamRemunerationComponent implements OnInit {
     return `Rupees ${numberToWords(Math.round(amount || 0))} Only`;
   }
 
+  /** Portal TA form style: space each character (E A 1 1 2 2). */
+  protected spaced(value: string | null | undefined): string {
+    const s = String(value || '').trim();
+    return s ? s.split('').join(' ') : '—';
+  }
+
   protected printBill(): void {
     const bill = this.bill();
     if (!bill) return;
-    const html = buildBillPrintHtml(bill, this.amountInWords(bill.summary?.grandTotal ?? bill.totalAmount));
+    const html = buildBillPrintHtml(
+      bill,
+      this.amountInWords(bill.summary?.grandTotal ?? bill.totalAmount),
+      this.amountInWords((bill.summary?.da || 0) + (bill.summary?.ta || 0))
+    );
     const iframe = document.createElement('iframe');
     iframe.setAttribute('aria-hidden', 'true');
     iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
@@ -366,7 +403,7 @@ export class ExamRemunerationComponent implements OnInit {
     this.http
       .post<{ ok: boolean; message?: string }>(
         `${environment.apiUrl}/dashboard/exam-remuneration/${encodeURIComponent(row.evlCode)}/allowance`,
-        { field, amount }
+        { field, amount, year: this.filters.year || '2027' }
       )
       .subscribe({
         next: () => {
@@ -396,7 +433,7 @@ export class ExamRemunerationComponent implements OnInit {
     this.http
       .post<{ ok: boolean; verified: boolean }>(
         `${environment.apiUrl}/dashboard/exam-remuneration/${encodeURIComponent(row.evlCode)}/verify`,
-        { verified: nextVerified }
+        { verified: nextVerified, year: this.filters.year || '2027' }
       )
       .subscribe({
         next: (res) => {
@@ -526,70 +563,135 @@ function lotRowsHtml(lots: BillLot[]): string {
     .join('');
 }
 
-function buildBillPrintHtml(bill: BillDetails, amountWords: string): string {
+function spacedPrint(value: string | null | undefined): string {
+  const s = String(value || '').trim();
+  return s ? esc(s.split('').join(' ')) : '—';
+}
+
+function buildBillPrintHtml(bill: BillDetails, amountWords: string, taWords: string): string {
   const p = bill.profile;
   const ug = bill.ug;
   const pg = bill.pg;
   const s = bill.summary;
+  const da = s?.da ?? 0;
+  const ta = s?.ta ?? 0;
+  const taTotal = da + ta;
+  const blankRows = Array.from({ length: 6 }, (_, i) => {
+    const daCell = i === 0 && da > 0 ? money(da) : '';
+    const totCell = i === 0 ? money(taTotal) : '';
+    return `<tr><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>
+      <td class="num">${daCell}</td><td class="num">${totCell}</td><td></td></tr>`;
+  }).join('');
+
   return `<!doctype html><html><head><meta charset="utf-8"/><title>Examiner Bill – ${esc(p.evaluatorCode)}</title>
   <style>
-    body{font-family:Arial,sans-serif;color:#111;padding:18px;font-size:12px}
-    h1{margin:0;text-align:center;font-size:18px}
+    body{font-family:"Noto Sans Devanagari",Arial,sans-serif;color:#111;padding:14px;font-size:12px}
+    h1,h2,h3{margin:0;text-align:center}
+    .page{page-break-after:always}
+    .page:last-child{page-break-after:auto}
     .badge{display:inline-block;margin:8px auto 14px;padding:4px 12px;border-radius:999px;background:#1f4b7a;color:#fff;font-size:11px;font-weight:700}
     .center{text-align:center}
     table{width:100%;border-collapse:collapse;margin-top:8px}
-    th,td{border:1px solid #333;padding:5px 6px;vertical-align:top}
+    th,td{border:1px solid #333;padding:4px 5px;vertical-align:top}
     th{background:#eef3f8}
     .meta td{width:25%}
     .num{text-align:right}
     .section{margin-top:14px;font-weight:700}
     .summary{width:360px;margin-left:auto}
     .grand td{background:#1f4b7a;color:#fff;font-weight:700}
-    .signs{display:flex;justify-content:space-between;margin-top:42px}
-    .signs div{width:30%;text-align:center;border-top:1px solid #333;padding-top:6px}
+    .signs{display:flex;justify-content:space-between;gap:10px;margin-top:42px}
+    .signs div{flex:1;text-align:center;border-top:1px solid #333;padding-top:6px}
+    .ta-top{display:flex;justify-content:space-between;gap:16px;margin:10px 0}
+    .ta-top div{line-height:1.55}
+    .ta-sign{text-align:right;margin-top:36px}
     @media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
   </style></head><body>
-  <h1>Veer Bahadur Singh Purvanchal University, Jaunpur</h1>
-  <div class="center"><span class="badge">ANNEXURE — EVALUATION REMUNERATION</span></div>
-  <table class="meta">
-    <tr><td><b>Evaluator Code</b><br/>${esc(p.evaluatorCode)}</td><td><b>Bill Date</b><br/>${esc(bill.billDate || '')}</td>
-    <td><b>Examiner Name</b><br/>${esc(p.name || '')}</td><td><b>Subject</b><br/>${esc(p.subject || '')}</td></tr>
-    <tr><td colspan="2"><b>College</b><br/>${esc(p.college || '')}</td><td><b>Nature of Appointment</b><br/>${esc(p.natureOfAppointment || '')}</td>
-    <td><b>IFSC</b><br/>${esc(p.ifsc || '')}</td></tr>
-    <tr><td colspan="2"><b>Bank / A/c No.</b><br/>${esc(p.bankName || '')} / ${esc(p.bankAccNo || '')}</td>
-    <td colspan="2"><b>Mobile</b><br/>${esc(p.mobileNo || '')}</td></tr>
-  </table>
-  ${
-    ug
-      ? `<div class="section">COPIES EVALUATED — UG (${ug.lotCount} LOT(S), RS ${ug.rate} PER COPY)</div>
-  <table><thead><tr>
-    <th>S.No</th><th>Lot No</th><th>Course</th><th>Year</th><th>Paper</th><th>Allotted</th><th>Received</th>
-    <th>Copies</th><th>Returned</th><th>Net</th><th>Rate</th><th>Amount (Rs)</th>
-  </tr></thead><tbody>${lotRowsHtml(ug.lots)}</tbody>
-  <tfoot><tr><td colspan="7"><b>UG Total</b></td><td class="num">${ug.copies}</td><td class="num">${ug.returned}</td>
-  <td class="num">${ug.net}</td><td></td><td class="num">${money(ug.amount)}</td></tr></tfoot></table>`
-      : ''
-  }
-  ${
-    pg && pg.lotCount
-      ? `<div class="section">COPIES EVALUATED — PG (${pg.lotCount} LOT(S), RS ${pg.rate} PER COPY)</div>
-  <table><thead><tr>
-    <th>S.No</th><th>Lot No</th><th>Course</th><th>Year</th><th>Paper</th><th>Allotted</th><th>Received</th>
-    <th>Copies</th><th>Returned</th><th>Net</th><th>Rate</th><th>Amount (Rs)</th>
-  </tr></thead><tbody>${lotRowsHtml(pg.lots)}</tbody>
-  <tfoot><tr><td colspan="7"><b>PG Total</b></td><td class="num">${pg.copies}</td><td class="num">${pg.returned}</td>
-  <td class="num">${pg.net}</td><td></td><td class="num">${money(pg.amount)}</td></tr></tfoot></table>`
-      : ''
-  }
-  <table class="summary">
-    <tr><td>Remuneration UG (${s?.remunerationUg != null ? '' : ''}${ug?.net ?? 0} copies)</td><td class="num">${money(s?.remunerationUg ?? 0)}</td></tr>
-    <tr><td>Remuneration PG (${pg?.net ?? 0} copies)</td><td class="num">${money(s?.remunerationPg ?? 0)}</td></tr>
-    <tr><td>Dearness Allowance (DA)</td><td class="num">${money(s?.da ?? 0)}</td></tr>
-    <tr><td>Travelling Allowance (TA)</td><td class="num">${money(s?.ta ?? 0)}</td></tr>
-    <tr><td>Paper Setter</td><td class="num">${money(s?.paperSetter ?? 0)}</td></tr>
-    <tr class="grand"><td>Grand Total (Rs)</td><td class="num">${money(s?.grandTotal ?? bill.totalAmount)}</td></tr>
-  </table>
-  <p><b>Amount in words:</b> ${esc(amountWords)}</p>
-  <div class="signs"><div>Examiner's Signature</div><div>Checked By</div><div>Controller of Examinations</div></div>
+  <section class="page">
+    <h2>वीर बहादुर सिंह पूर्वांचल विश्वविद्यालय, जौनपुर</h2>
+    <h3 style="margin-top:6px">यात्रा भत्ता देयक</h3>
+    <div class="ta-top">
+      <div>
+        <div><b>परीक्षक रजिस्ट्रेशन नं :</b> ${spacedPrint(p.evaluatorCode)}</div>
+        <div><b>विषय :</b> ${esc(p.subject)}</div>
+      </div>
+      <div>
+        <div><b>पैन नं. :</b> ${spacedPrint(p.panNo)}</div>
+        <div><b>आई.एफ.एस.सी. कोड :</b> ${spacedPrint(p.ifsc)}</div>
+        <div><b>बैंक का नाम :</b> ${esc(p.bankName)}${p.bankBranch ? ', ' + esc(p.bankBranch) : ''}</div>
+        <div><b>खाता संख्या :</b> ${spacedPrint(p.bankAccNo)}</div>
+        <div><b>मोबाइल नं. :</b> ${spacedPrint(p.mobileNo)}</div>
+      </div>
+    </div>
+    <p><b>1. नाम :</b> ${esc(p.name)}</p>
+    <p><b>2. पद और पता :</b> ${esc([p.designation, p.college, p.address].filter(Boolean).join(', '))}</p>
+    <p><b>3. यात्रा का विवरण :</b></p>
+    <table>
+      <thead>
+        <tr>
+          <th colspan="2">प्रस्थान</th><th colspan="2">आगमन</th>
+          <th rowspan="2">यात्रा का साधन व श्रेणी</th><th rowspan="2">किराया रेल / वायुयान</th>
+          <th rowspan="2">अनुमानित व्यय दर</th><th rowspan="2">सड़क भत्ता</th>
+          <th colspan="2">ठहरने का भत्ता</th><th colspan="2">योग</th>
+        </tr>
+        <tr><th>स्थान</th><th>तिथि</th><th>स्थान</th><th>तिथि</th><th>दिन</th><th>राशि</th><th>रु०</th><th>पै०</th></tr>
+        <tr><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th><th>9</th><th>10</th><th>11</th><th>12</th></tr>
+      </thead>
+      <tbody>
+        ${blankRows}
+        <tr><td colspan="10"><b>योग</b></td><td class="num"><b>${money(taTotal)}</b></td><td></td></tr>
+      </tbody>
+    </table>
+    <p>प्रमाणित किया जाता है कि उपर्युक्त विवरण मेरी जानकारी एवं विश्वास के अनुसार सही है तथा यात्रा का व्यय यथासंभव कम से कम किया गया है।</p>
+    <p><b>राशि रु०</b> ${money(taTotal)} (${esc(taWords)})</p>
+    <div class="ta-sign">हस्ताक्षर</div>
+  </section>
+
+  <section class="page">
+    <h1>Veer Bahadur Singh Purvanchal University, Jaunpur</h1>
+    <div class="center"><span class="badge">ANNEXURE — EVALUATION REMUNERATION</span></div>
+    <table class="meta">
+      <tr><td><b>Evaluator Code</b><br/>${esc(p.evaluatorCode)}</td><td><b>Bill Date</b><br/>${esc(bill.billDate || '')}</td>
+      <td><b>Examiner Name</b><br/>${esc(p.name || '')}</td><td><b>Subject</b><br/>${esc(p.subject || '')}</td></tr>
+      <tr><td colspan="2"><b>College</b><br/>${esc(p.college || '')}</td><td><b>Nature of Appointment</b><br/>${esc(p.natureOfAppointment || '')}</td>
+      <td><b>PAN No</b><br/>${esc(p.panNo || '')}</td></tr>
+      <tr><td colspan="2"><b>Bank / A/c No.</b><br/>A/c No. ${esc(p.bankAccNo || '')}, IFSC: ${esc(p.ifsc || '')}</td>
+      <td colspan="2"><b>Mobile</b><br/>${esc(p.mobileNo || '')}</td></tr>
+    </table>
+    ${
+      ug
+        ? `<div class="section">COPIES EVALUATED — UG (${ug.lotCount} LOT(S), RS ${ug.rate} PER COPY)</div>
+    <table><thead><tr>
+      <th>S.No</th><th>Lot No</th><th>Course</th><th>Year</th><th>Paper</th><th>Allotted</th><th>Received</th>
+      <th>Copies</th><th>Returned</th><th>Net</th><th>Rate</th><th>Amount (Rs)</th>
+    </tr></thead><tbody>${lotRowsHtml(ug.lots)}</tbody>
+    <tfoot><tr><td colspan="7"><b>UG Total</b></td><td class="num">${ug.copies}</td><td class="num">${ug.returned}</td>
+    <td class="num">${ug.net}</td><td></td><td class="num">${money(ug.amount)}</td></tr></tfoot></table>`
+        : ''
+    }
+    ${
+      pg && pg.lotCount
+        ? `<div class="section">COPIES EVALUATED — PG (${pg.lotCount} LOT(S), RS ${pg.rate} PER COPY)</div>
+    <table><thead><tr>
+      <th>S.No</th><th>Lot No</th><th>Course</th><th>Year</th><th>Paper</th><th>Allotted</th><th>Received</th>
+      <th>Copies</th><th>Returned</th><th>Net</th><th>Rate</th><th>Amount (Rs)</th>
+    </tr></thead><tbody>${lotRowsHtml(pg.lots)}</tbody>
+    <tfoot><tr><td colspan="7"><b>PG Total</b></td><td class="num">${pg.copies}</td><td class="num">${pg.returned}</td>
+    <td class="num">${pg.net}</td><td></td><td class="num">${money(pg.amount)}</td></tr></tfoot></table>`
+        : ''
+    }
+    <table class="summary">
+      <tr><td>Remuneration UG (${ug?.net ?? 0} copies)</td><td class="num">${money(s?.remunerationUg ?? 0)}</td></tr>
+      <tr><td>Remuneration PG (${pg?.net ?? 0} copies)</td><td class="num">${money(s?.remunerationPg ?? 0)}</td></tr>
+      <tr><td>Dearness Allowance (DA)</td><td class="num">${money(da)}</td></tr>
+      <tr><td>Travelling Allowance (TA)</td><td class="num">${money(ta)}</td></tr>
+      <tr><td>Paper Setter</td><td class="num">${money(s?.paperSetter ?? 0)}</td></tr>
+      <tr class="grand"><td>Grand Total (Rs)</td><td class="num">${money(s?.grandTotal ?? bill.totalAmount)}</td></tr>
+    </table>
+    <p><b>Amount in words:</b> ${esc(amountWords)}</p>
+    <div class="signs">
+      <div>Examiner's Signature</div><div>Checked By</div>
+      <div>Coordinator Signature</div><div>Controller of Examinations</div>
+    </div>
+  </section>
   </body></html>`;
 }

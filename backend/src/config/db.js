@@ -48,4 +48,7 @@ const getPool2 = poolFor(config.db2, 'Second database (DB2)');
 /** Third database, PU_2027: examiner remuneration summary / approval (DB3_* or DB2 host). */
 const getPool3 = poolFor(config.db3, 'PU_2027 database (DB3)');
 
-module.exports = { sql, getPool, getWritePool, getPool2, getPool3 };
+/** Writable PU_2027 pool for remuneration allowance / verification updates. */
+const getWritePool3 = poolFor(config.db3, 'PU_2027 database (DB3 write)', { readOnlyIntent: false });
+
+module.exports = { sql, getPool, getWritePool, getPool2, getPool3, getWritePool3 };

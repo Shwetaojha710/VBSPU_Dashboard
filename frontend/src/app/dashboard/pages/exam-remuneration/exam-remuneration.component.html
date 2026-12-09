@@ -7,8 +7,8 @@
       <span>Year</span>
       <select
         name="year"
-        [(ngModel)]="filters.year"
-        (ngModelChange)="search()"
+        [ngModel]="filters.year"
+        (ngModelChange)="onYearChange($event)"
         [disabled]="loadingFilters()"
         required
       >
@@ -236,6 +236,116 @@
         } @else if (billError()) {
           <p class="page__error">{{ billError() }}</p>
         } @else if (bill()) {
+          <!-- Page 1: Travel Allowance Bill (portal) -->
+          <article class="ta-bill">
+            <header class="ta-bill__uni">वीर बहादुर सिंह पूर्वांचल विश्वविद्यालय, जौनपुर</header>
+            <h3 class="ta-bill__title">यात्रा भत्ता देयक</h3>
+
+            <div class="ta-bill__top">
+              <div>
+                <div><b>परीक्षक रजिस्ट्रेशन नं :</b> {{ spaced(bill()!.profile.evaluatorCode) }}</div>
+                <div><b>विषय :</b> {{ bill()!.profile.subject || '—' }}</div>
+              </div>
+              <div>
+                <div><b>पैन नं. :</b> {{ spaced(bill()!.profile.panNo) }}</div>
+                <div><b>आई.एफ.एस.सी. कोड :</b> {{ spaced(bill()!.profile.ifsc) }}</div>
+                <div>
+                  <b>बैंक का नाम :</b>
+                  {{ bill()!.profile.bankName || '—' }}
+                  @if (bill()!.profile.bankBranch) {
+                    , {{ bill()!.profile.bankBranch }}
+                  }
+                </div>
+                <div><b>खाता संख्या :</b> {{ spaced(bill()!.profile.bankAccNo) }}</div>
+                <div><b>मोबाइल नं. :</b> {{ spaced(bill()!.profile.mobileNo) }}</div>
+              </div>
+            </div>
+
+            <p class="ta-bill__line">
+              <b>1. नाम :</b> {{ bill()!.profile.name || '—' }}
+            </p>
+            <p class="ta-bill__line">
+              <b>2. पद और पता :</b>
+              {{ bill()!.profile.designation || '' }}
+              @if (bill()!.profile.designation && bill()!.profile.college) {
+                ,
+              }
+              {{ bill()!.profile.college || '' }}
+              @if (bill()!.profile.address) {
+                , {{ bill()!.profile.address }}
+              }
+            </p>
+            <p class="ta-bill__line"><b>3. यात्रा का विवरण :</b></p>
+
+            <div class="table-wrap table-wrap--bill">
+              <table class="ta-bill__grid">
+                <thead>
+                  <tr>
+                    <th colspan="2">प्रस्थान</th>
+                    <th colspan="2">आगमन</th>
+                    <th rowspan="2">यात्रा का साधन व श्रेणी</th>
+                    <th rowspan="2">किराया रेल / वायुयान</th>
+                    <th rowspan="2">अनुमानित व्यय दर</th>
+                    <th rowspan="2">सड़क भत्ता</th>
+                    <th colspan="2">ठहरने का भत्ता</th>
+                    <th colspan="2">योग</th>
+                  </tr>
+                  <tr>
+                    <th>स्थान</th>
+                    <th>तिथि</th>
+                    <th>स्थान</th>
+                    <th>तिथि</th>
+                    <th>दिन</th>
+                    <th>राशि</th>
+                    <th>रु०</th>
+                    <th>पै०</th>
+                  </tr>
+                  <tr class="ta-bill__nums">
+                    <th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th><th>9</th><th>10</th><th>11</th><th>12</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (i of taBlankRows; track i) {
+                    <tr>
+                      <td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>
+                      <td></td>
+                      <td class="num">
+                        @if (i === 0 && (bill()!.summary?.da || 0) > 0) {
+                          {{ bill()!.summary!.da | number: '1.2-2' }}
+                        }
+                      </td>
+                      <td class="num">
+                        @if (i === 0) {
+                          {{ ((bill()!.summary?.da || 0) + (bill()!.summary?.ta || 0)) | number: '1.2-2' }}
+                        }
+                      </td>
+                      <td></td>
+                    </tr>
+                  }
+                  <tr>
+                    <td colspan="10" class="ta-bill__total-label">योग</td>
+                    <td class="num">
+                      <strong>{{ ((bill()!.summary?.da || 0) + (bill()!.summary?.ta || 0)) | number: '1.2-2' }}</strong>
+                    </td>
+                    <td></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <p class="ta-bill__cert">
+              प्रमाणित किया जाता है कि उपर्युक्त विवरण मेरी जानकारी एवं विश्वास के अनुसार सही है तथा यात्रा का व्यय
+              यथासंभव कम से कम किया गया है।
+            </p>
+            <p class="ta-bill__claim">
+              <b>राशि रु०</b>
+              {{ ((bill()!.summary?.da || 0) + (bill()!.summary?.ta || 0)) | number: '1.2-2' }}
+              ({{ amountInWords((bill()!.summary?.da || 0) + (bill()!.summary?.ta || 0)) }})
+            </p>
+            <div class="ta-bill__sign">हस्ताक्षर</div>
+          </article>
+
+          <!-- Page 2: Evaluation Remuneration Annexure (portal) -->
           <article class="annexure">
             <header class="annexure__header">
               <h3>Veer Bahadur Singh Purvanchal University, Jaunpur</h3>
@@ -272,18 +382,16 @@
                     <strong>{{ bill()!.profile.natureOfAppointment || '—' }}</strong>
                   </td>
                   <td>
-                    <span>IFSC</span>
-                    <strong>{{ bill()!.profile.ifsc || '—' }}</strong>
+                    <span>PAN No</span>
+                    <strong>{{ bill()!.profile.panNo || '—' }}</strong>
                   </td>
                 </tr>
                 <tr>
                   <td colspan="2">
                     <span>Bank / A/c No.</span>
                     <strong>
-                      {{ bill()!.profile.bankName || '—' }}
-                      @if (bill()!.profile.bankAccNo) {
-                        / {{ bill()!.profile.bankAccNo }}
-                      }
+                      A/c No. {{ bill()!.profile.bankAccNo || '—' }}, IFSC:
+                      {{ bill()!.profile.ifsc || '—' }}
                     </strong>
                   </td>
                   <td colspan="2">
@@ -453,6 +561,7 @@
             <div class="annexure__signs">
               <div>Examiner's Signature</div>
               <div>Checked By</div>
+              <div>Coordinator Signature</div>
               <div>Controller of Examinations</div>
             </div>
           </article>

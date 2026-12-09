@@ -1,9 +1,21 @@
-const { getPool, getWritePool, sql } = require('../config/db');
+const { getPool, getWritePool, getPool3, getWritePool3, sql } = require('../config/db');
 
 /**
  * Examiner Remuneration Report — dbo.GetExaminerRenumerationReport + AllowanceUpdate.
- * DA / TA / Paper Setter editable until admin verifies the examiner row.
+ * Portal (/Admin/ExaminerRemunerationReport) has no year filter and reads the active
+ * evaluation DB. Year 2027+ → PU_2027; older years → PracticalEvaluation.
+ * LOT.[DATE] is stubbed as 1900 in these DBs, so we never filter by YEAR(DATE).
  */
+
+/** Session year → DB pool (portal live data for 2027 is on PU_2027). */
+const resolveYear = (raw) => {
+  const n = Number(String(raw || '').trim());
+  if (Number.isFinite(n) && n >= 2024) return n;
+  return new Date().getFullYear();
+};
+
+const poolForYear = async (year) => (resolveYear(year) >= 2027 ? getPool3() : getPool());
+const writePoolForYear = async (year) => (resolveYear(year) >= 2027 ? getWritePool3() : getWritePool());
 
 const ALLOWANCE_TYPES = {
   da: 'DearnessAllowance',
@@ -101,9 +113,8 @@ const loadVerifiedMap = async (pool, codes) => {
   return map;
 };
 
-const getFilters = async () => {
-  const pool = await getPool();
-  const [subjects, natures, years] = await Promise.all([
+const loadSubjectNatureFilters = async (pool) => {
+  const [subjects, natures] = await Promise.all([
     pool.request().query(`
       SELECT DISTINCT LTRIM(RTRIM(Subject)) AS subject
       FROM dbo.PU_Evaluators_Final WITH (NOLOCK)
@@ -118,89 +129,43 @@ const getFilters = async () => {
         AND LEN(LTRIM(RTRIM(NatureCollege))) <= 80
       ORDER BY nature
     `),
-    pool.request().query(`
-      SELECT ISNULL(MAX(YEAR([DATE])), 2024) AS maxYear
-      FROM dbo.LOT WITH (NOLOCK)
-      WHERE [DATE] IS NOT NULL
-    `),
   ]);
-
-  const currentYear = new Date().getFullYear();
-  const dbMax = Number(years.recordset?.[0]?.maxYear) || 2024;
-  const endYear = Math.max(currentYear, dbMax, 2024);
-  const yearList = [];
-  for (let y = endYear; y >= 2024; y -= 1) yearList.push(String(y));
-
   return {
-    subjects: subjects.recordset.map((r) => r.subject).filter(Boolean),
-    natures: natures.recordset.map((r) => r.nature).filter(Boolean),
-    years: yearList,
-    defaultYear: String(currentYear),
+    subjects: (subjects.recordset || []).map((r) => clean(r.subject)).filter(Boolean),
+    natures: (natures.recordset || []).map((r) => clean(r.nature)).filter(Boolean),
   };
 };
 
-/** Same aggregation as GetExaminerRenumerationReport, with optional exam year (LOT.DATE) filter. */
-const queryReportByYear = async (pool, { examinerCode, subject, nature, year }) => {
-  const yearNum = Number(year);
+const getFilters = async (filters = {}) => {
+  const year = resolveYear(filters.year || 2027);
+  const pool = await poolForYear(year);
+  const { subjects, natures } = await loadSubjectNatureFilters(pool);
+
+  const currentYear = new Date().getFullYear();
+  const endYear = Math.max(currentYear, 2027);
+  const yearList = [];
+  for (let y = endYear; y >= 2024; y -= 1) yearList.push(String(y));
+
+  // Default to 2027 when present — that matches portal live remuneration (PU_2027).
+  const defaultYear = yearList.includes('2027') ? '2027' : String(currentYear);
+
+  return {
+    subjects,
+    natures,
+    years: yearList,
+    defaultYear,
+    database: year >= 2027 ? 'PU_2027' : 'PracticalEvaluation',
+  };
+};
+
+/** Portal-identical: GetExaminerRenumerationReport on the year DB (no LOT.DATE year filter). */
+const executeReportSp = async (pool, { examinerCode, subject, nature }) => {
   const result = await pool
     .request()
     .input('ExaminerCode', sql.VarChar(20), examinerCode || null)
     .input('SubjectId', sql.VarChar(600), subject || null)
     .input('NatureCollege', sql.VarChar(300), nature || null)
-    .input('Year', sql.Int, Number.isFinite(yearNum) ? yearNum : null)
-    .query(`
-      ;WITH LotAgg AS (
-        SELECT
-          L.EVL_CODE,
-          L.LOT_NO,
-          C.FK_CourseType AS CourseTypeId,
-          SUM(CAST(L.NO_OF_COPIES AS INT)) AS TotalCopies,
-          (
-            SELECT COUNT(u.id)
-            FROM dbo.lot l2 WITH (NOLOCK)
-            INNER JOIN dbo.ump u WITH (NOLOCK) ON l2.LOT_NO = u.lot_no
-            WHERE u.LOT_NO = L.LOT_NO
-          ) AS ReturnCopies
-        FROM dbo.lot L WITH (NOLOCK)
-        INNER JOIN dbo.Course_PU C WITH (NOLOCK) ON L.COURSE = C.Course
-        WHERE C.FK_CourseType IN (1, 2)
-          AND (@Year IS NULL OR YEAR(L.[DATE]) = @Year)
-        GROUP BY L.EVL_CODE, L.LOT_NO, C.FK_CourseType
-      ),
-      Evl AS (
-        SELECT
-          EVL_CODE,
-          SUM(CASE WHEN CourseTypeId = 1 THEN TotalCopies - ReturnCopies ELSE 0 END) AS TotalCopiesUG,
-          SUM(CASE WHEN CourseTypeId = 2 THEN TotalCopies - ReturnCopies ELSE 0 END) AS TotalCopiesPG,
-          SUM(ReturnCopies) AS ReturnCopies,
-          SUM(CASE WHEN CourseTypeId = 1 THEN (TotalCopies - ReturnCopies) * 20 ELSE 0 END) AS RenumerationUG,
-          SUM(CASE WHEN CourseTypeId = 2 THEN (TotalCopies - ReturnCopies) * 25 ELSE 0 END) AS RenumerationPG
-        FROM LotAgg
-        GROUP BY EVL_CODE
-      )
-      SELECT
-        E.EVL_CODE AS EVL_Code,
-        PU.tName AS tname,
-        PU.BankAcno,
-        PU.IFSC,
-        E.TotalCopiesUG,
-        E.TotalCopiesPG,
-        E.ReturnCopies,
-        E.RenumerationUG,
-        E.RenumerationPG,
-        ISNULL((SELECT SUM(TravelingAllowance) FROM dbo.tblAllowance WITH (NOLOCK) WHERE EvaluatorCode = E.EVL_CODE), 0) AS TravelingAllowance,
-        ISNULL((SELECT SUM(PaperSetter) FROM dbo.tblAllowance WITH (NOLOCK) WHERE EvaluatorCode = E.EVL_CODE), 0) AS PaperSetter,
-        ISNULL((SELECT SUM(DA) FROM dbo.tblAllowance WITH (NOLOCK) WHERE EvaluatorCode = E.EVL_CODE), 0) AS DA,
-        PU.CollegeName AS ExaminerCollege,
-        PU.NatureCollege,
-        PU.subject AS Subject
-      FROM Evl E
-      LEFT JOIN dbo.PU_Evaluators_Final PU WITH (NOLOCK) ON E.EVL_CODE = PU.uname
-      WHERE (PU.NatureCollege = @NatureCollege OR ISNULL(@NatureCollege, '') = '')
-        AND (PU.subject = @SubjectId OR ISNULL(@SubjectId, '') = '')
-        AND (E.EVL_CODE = @ExaminerCode OR ISNULL(@ExaminerCode, '') = '')
-      ORDER BY E.EVL_CODE
-    `);
+    .execute('dbo.GetExaminerRenumerationReport');
   return result.recordset || [];
 };
 
@@ -208,21 +173,11 @@ const getReport = async (filters = {}) => {
   const examinerCode = String(filters.examinerCode || filters.evlCode || '').trim();
   const subject = String(filters.subject || '').trim();
   const nature = String(filters.nature || filters.natureOfAppointment || '').trim();
-  const year = String(filters.year || '').trim();
+  const year = String(filters.year || resolveYear(2027));
+  const yearNum = resolveYear(year);
 
-  const pool = await getPool();
-  let raw;
-  if (year) {
-    raw = await queryReportByYear(pool, { examinerCode, subject, nature, year });
-  } else {
-    const result = await pool
-      .request()
-      .input('ExaminerCode', sql.VarChar(20), examinerCode || null)
-      .input('SubjectId', sql.VarChar(600), subject || null)
-      .input('NatureCollege', sql.VarChar(300), nature || null)
-      .execute('GetExaminerRenumerationReport');
-    raw = result.recordset || [];
-  }
+  const pool = await poolForYear(yearNum);
+  const raw = await executeReportSp(pool, { examinerCode, subject, nature });
 
   const verifiedMap = await loadVerifiedMap(
     pool,
@@ -235,12 +190,18 @@ const getReport = async (filters = {}) => {
   const rows = raw.map((r) => mapRow(r, verifiedMap));
   return {
     totalRecord: rows.length,
-    filters: { examinerCode, subject, nature, year },
+    filters: {
+      examinerCode,
+      subject,
+      nature,
+      year: String(yearNum),
+      database: yearNum >= 2027 ? 'PU_2027' : 'PracticalEvaluation',
+    },
     rows,
   };
 };
 
-const getBillDetails = async (examinerCode) => {
+const getBillDetails = async (examinerCode, year) => {
   const code = String(examinerCode || '').trim();
   if (!code) {
     const err = new Error('Examiner code required');
@@ -248,12 +209,13 @@ const getBillDetails = async (examinerCode) => {
     throw err;
   }
 
-  const pool = await getPool();
+  const yearNum = resolveYear(year || 2027);
+  const pool = await poolForYear(yearNum);
   const [profileResult, lotsResult, verifiedMap, report] = await Promise.all([
     pool.request().input('ExaminerCode', sql.VarChar(20), code).execute('Proc_ExaminerBillProfile'),
     pool.request().input('ExaminerCode', sql.VarChar(20), code).execute('Proc_ExaminerBillDetails'),
-    loadVerifiedMap(pool, [code]),
-    getReport({ examinerCode: code }),
+    loadVerifiedMap(pool, [code]).catch(() => new Map()),
+    getReport({ examinerCode: code, year: String(yearNum) }),
   ]);
 
   const p = profileResult.recordset?.[0] || {};
@@ -282,8 +244,9 @@ const getBillDetails = async (examinerCode) => {
   const ugLots = lots.filter((l) => !isPg(l.level));
   const sumLots = (list, key) => list.reduce((n, row) => n + num(row[key]), 0);
 
-  const remunerationUg = reportRow?.remunerationUg ?? sumLots(ugLots, 'amount');
-  const remunerationPg = reportRow?.remunerationPg ?? sumLots(pgLots, 'amount');
+  // Prefer lot-wise bill amounts (portal annexure); fall back to report SP totals.
+  const remunerationUg = sumLots(ugLots, 'amount') || reportRow?.remunerationUg || 0;
+  const remunerationPg = sumLots(pgLots, 'amount') || reportRow?.remunerationPg || 0;
   const da = reportRow?.da ?? 0;
   const ta = reportRow?.ta ?? 0;
   const paperSetter = reportRow?.paperSetter ?? 0;
@@ -357,7 +320,7 @@ const assertEditable = async (pool, examinerCode) => {
   }
 };
 
-const updateAllowance = async ({ examinerCode, field, amount }) => {
+const updateAllowance = async ({ examinerCode, field, amount, year }) => {
   const code = String(examinerCode || '').trim();
   const type = ALLOWANCE_TYPES[String(field || '').trim()];
   const value = Number(amount);
@@ -367,7 +330,7 @@ const updateAllowance = async ({ examinerCode, field, amount }) => {
     throw err;
   }
 
-  const pool = await getWritePool();
+  const pool = await writePoolForYear(year || 2027);
   await assertEditable(pool, code);
 
   const result = await pool
@@ -383,7 +346,7 @@ const updateAllowance = async ({ examinerCode, field, amount }) => {
   return { ok: true, examinerCode: code, field, amount: value, message };
 };
 
-const setVerified = async ({ examinerCode, verified, verifiedBy }) => {
+const setVerified = async ({ examinerCode, verified, verifiedBy, year }) => {
   const code = String(examinerCode || '').trim();
   if (!code) {
     const err = new Error('Examiner code required');
@@ -393,7 +356,7 @@ const setVerified = async ({ examinerCode, verified, verifiedBy }) => {
   const isVerified = Boolean(verified);
   const by = String(verifiedBy || '').trim().slice(0, 200) || null;
 
-  const pool = await getWritePool();
+  const pool = await writePoolForYear(year || 2027);
   await ensureVerificationTable(pool);
   await pool
     .request()
