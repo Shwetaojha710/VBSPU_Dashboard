@@ -113,6 +113,7 @@ export class ExamRemunerationComponent implements OnInit {
   protected readonly billLoading = signal(false);
   protected readonly billError = signal('');
   protected readonly taBlankRows = [0, 1, 2, 3, 4, 5];
+  protected readonly billLogoUrl = 'https://vbspuresult.org.in/WebAssets/img/logo.png';
 
   protected filters = {
     subject: '',
@@ -279,6 +280,44 @@ export class ExamRemunerationComponent implements OnInit {
     return s ? s.split('').join(' ') : '—';
   }
 
+  protected digitBoxes(value: string | null | undefined, length?: number): string[] {
+    const chars = String(value || '')
+      .replace(/\s+/g, '')
+      .split('');
+    if (!length || length <= 0) return chars.length ? chars : [''];
+    return Array.from({ length }, (_, i) => chars[i] || '');
+  }
+
+  protected evaluationDates(bill: BillDetails): string {
+    const lots = [...(bill.ug?.lots || []), ...(bill.pg?.lots || [])];
+    const dates = [
+      ...new Set(
+        lots
+          .map((lot) => String(lot.dateReceived || lot.dateAllot || '').trim())
+          .filter(Boolean)
+      )
+    ];
+    return dates.length ? dates.join(', ') : bill.billDate || '—';
+  }
+
+  protected billYear(bill: BillDetails): string {
+    const raw = String(bill.billDate || '');
+    const m = raw.match(/(\d{4})/);
+    return m?.[1] || String(new Date().getFullYear());
+  }
+
+  protected tdsPercent(bill: BillDetails): number {
+    const rem = (bill.summary?.remunerationUg || 0) + (bill.summary?.remunerationPg || 0);
+    const tds = bill.summary?.tds || 0;
+    if (!rem || !tds) return 0;
+    return Math.round((tds / rem) * 100);
+  }
+
+  protected tdsLabel(bill: BillDetails): string {
+    const pct = this.tdsPercent(bill);
+    return pct > 0 ? `Less: TDS @ ${pct}%` : 'Less: TDS';
+  }
+
   protected amountInWords(amount: number): string {
     return `Rupees ${numberToWords(Math.round(amount || 0))} Only`;
   }
@@ -286,10 +325,15 @@ export class ExamRemunerationComponent implements OnInit {
   protected printBill(): void {
     const bill = this.bill();
     if (!bill) return;
-    const grand = bill.summary?.grandTotal ?? bill.totalAmount;
+    const net = bill.summary?.netAmount ?? bill.summary?.grandTotal ?? bill.totalAmount;
     const taTotal = (bill.summary?.da || 0) + (bill.summary?.ta || 0);
     printBillHtml(
-      buildBillPrintHtml(bill, this.amountInWords(grand), this.amountInWords(taTotal))
+      buildBillPrintHtml(bill, this.amountInWords(net), this.amountInWords(taTotal), {
+        logoUrl: this.billLogoUrl,
+        evaluationDates: this.evaluationDates(bill),
+        year: this.billYear(bill),
+        tdsPercent: this.tdsPercent(bill)
+      })
     );
   }
 

@@ -216,7 +216,7 @@
         </div>
         <div class="modal__actions">
           @if (bill()) {
-            <button type="button" class="btn btn--primary" (click)="printBill()">Print Bill</button>
+            <button type="button" class="btn btn--print" (click)="printBill()">Print Bill</button>
           }
           <button type="button" class="btn btn--ghost" (click)="closeBill()">Back</button>
           <button type="button" class="modal__close" (click)="closeBill()" aria-label="Close">×</button>
@@ -526,27 +526,29 @@
                 <td class="num">{{ (bill()!.summary?.remunerationPg ?? 0) | number: '1.2-2' }}</td>
               </tr>
               <tr>
-                <td>Dearness Allowance (DA)</td>
-                <td class="num">{{ (bill()!.summary?.da ?? 0) | number: '1.2-2' }}</td>
+                <td>Gross Amount (Rs)</td>
+                <td class="num">
+                  {{ (bill()!.summary?.grossAmount ?? bill()!.summary?.grandTotal ?? bill()!.totalAmount) | number: '1.2-2' }}
+                </td>
               </tr>
               <tr>
-                <td>Travelling Allowance (TA)</td>
-                <td class="num">{{ (bill()!.summary?.ta ?? 0) | number: '1.2-2' }}</td>
-              </tr>
-              <tr>
-                <td>Paper Setter</td>
-                <td class="num">{{ (bill()!.summary?.paperSetter ?? 0) | number: '1.2-2' }}</td>
+                <td>{{ tdsLabel(bill()!) }}</td>
+                <td class="num num--deduct">
+                  {{ (bill()!.summary?.tds ?? 0) > 0 ? '-' : '' }}{{ (bill()!.summary?.tds ?? 0) | number: '1.2-2' }}
+                </td>
               </tr>
               <tr class="annexure__grand">
-                <td>Grand Total (Rs)</td>
-                <td class="num">{{ (bill()!.summary?.grandTotal ?? bill()!.totalAmount) | number: '1.2-2' }}</td>
+                <td>Net Amount (Rs)</td>
+                <td class="num">
+                  {{ (bill()!.summary?.netAmount ?? bill()!.summary?.grandTotal ?? bill()!.totalAmount) | number: '1.2-2' }}
+                </td>
               </tr>
             </tbody>
           </table>
 
           <p class="annexure__words">
-            <strong>Amount in words:</strong>
-            {{ amountInWords(bill()!.summary?.grandTotal ?? bill()!.totalAmount) }}
+            <strong>Net amount in words:</strong>
+            {{ amountInWords(bill()!.summary?.netAmount ?? bill()!.summary?.grandTotal ?? bill()!.totalAmount) }}
           </p>
 
           <div class="annexure__signs">
@@ -554,6 +556,60 @@
             <div>Checked By</div>
             <div>Coordinator Signature</div>
             <div>Controller of Examinations</div>
+          </div>
+        </article>
+
+        <!-- Page 3: Evaluation certificate (portal) -->
+        <article class="bill-cert">
+          <header class="bill-cert__head">
+            <img class="bill-cert__logo" [src]="billLogoUrl" alt="VBSPU" width="64" height="64" />
+            <div>
+              <h3>वीर बहादुर सिंह पूर्वांचल विश्वविद्यालय, जौनपुर</h3>
+              <p>केन्द्रीय मूल्यांकन केन्द्र</p>
+            </div>
+          </header>
+
+          <div class="bill-cert__meta">
+            <span>विषम सेमेस्टर / केन्द्रीय मूल्यांकन / {{ billYear(bill()!) }}</span>
+            <span>दिनांक: {{ bill()!.billDate || '—' }}</span>
+          </div>
+
+          <p class="bill-cert__to">जिस किसी से सम्बन्धित हो</p>
+
+          <div class="bill-cert__ids">
+            <div class="bill-cert__id-row">
+              <span>परीक्षक रजिस्ट्रेशन नं०</span>
+              <div class="digit-boxes" aria-label="Evaluator code">
+                @for (ch of digitBoxes(bill()!.profile.evaluatorCode); track $index) {
+                  <span class="digit-box">{{ ch }}</span>
+                }
+              </div>
+            </div>
+            <div class="bill-cert__id-row">
+              <span>परीक्षक मोबाइल नं०</span>
+              <div class="digit-boxes" aria-label="Mobile number">
+                @for (ch of digitBoxes(bill()!.profile.mobileNo, 10); track $index) {
+                  <span class="digit-box">{{ ch }}</span>
+                }
+              </div>
+            </div>
+          </div>
+
+          <p class="bill-cert__body">
+            प्रमाणित किया जाता है कि प्रो० / डॉ० / श्री
+            <u>{{ bill()!.profile.name || '—' }}</u>
+            <br />
+            <u>{{ bill()!.profile.college || '—' }}</u>
+            ने दिनांक
+            <u>{{ evaluationDates(bill()!) }}</u>
+            को विषय
+            <u>{{ bill()!.profile.subject || '—' }}</u>
+            की उत्तर पुस्तिकाओं का मूल्यांकन किया।
+          </p>
+
+          <div class="bill-cert__signs">
+            <div>जाँचकर्ता</div>
+            <div>समन्वयक, केन्द्रीय मूल्यांकन केन्द्र</div>
           </div>
         </article>
       }
