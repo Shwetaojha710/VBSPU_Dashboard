@@ -4,6 +4,12 @@ import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } 
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { environment } from '../../../../environments/environment';
+import {
+  BillDetails,
+  buildBillPrintHtml,
+  numberToWords,
+  printBillHtml
+} from './exam-remuneration-bill-print';
 
 type RemStatus = 'P' | 'C' | 'S' | 'A' | 'ALL';
 
@@ -27,6 +33,8 @@ interface RemunerationRow {
   ta: number;
   taKm: number;
   taLabel: string | null;
+  daDays?: number;
+  daLabel?: string | null;
   paperSetter: number;
   grossAmount: number;
   tds: number;
@@ -101,6 +109,10 @@ export class ExamRemunerationComponent implements OnInit {
   /** 0 = All rows on one page. */
   protected readonly pageSize = signal(25);
   protected readonly pageSizeOptions: Array<number | 'all'> = [25, 50, 100, 'all'];
+  protected readonly bill = signal<BillDetails | null>(null);
+  protected readonly billLoading = signal(false);
+  protected readonly billError = signal('');
+  protected readonly taBlankRows = [0, 1, 2, 3, 4, 5];
 
   protected filters = {
     subject: '',
@@ -217,6 +229,68 @@ export class ExamRemunerationComponent implements OnInit {
 
   protected lastPage(): void {
     this.page.set(this.totalPages());
+  }
+
+  protected statusLabel(status: string | null | undefined): string {
+    switch (String(status || '').toUpperCase()) {
+      case 'P':
+        return 'Pending';
+      case 'C':
+        return 'Sent to COE';
+      case 'S':
+        return 'Sent to Account';
+      case 'A':
+        return 'Approved';
+      case 'D':
+        return 'Declined';
+      default:
+        return status || '—';
+    }
+  }
+
+  protected openBill(code: string | null): void {
+    const examinerCode = String(code || '').trim();
+    if (!examinerCode) return;
+    this.bill.set(null);
+    this.billError.set('');
+    this.billLoading.set(true);
+    this.http
+      .get<BillDetails>(`${environment.apiUrl}/dashboard/exam-remuneration/${encodeURIComponent(examinerCode)}/bill`)
+      .subscribe({
+        next: (res) => {
+          this.bill.set(res);
+          this.billLoading.set(false);
+        },
+        error: () => {
+          this.billLoading.set(false);
+          this.billError.set('Could not load bill details.');
+        }
+      });
+  }
+
+  protected closeBill(): void {
+    this.bill.set(null);
+    this.billError.set('');
+    this.billLoading.set(false);
+  }
+
+  protected spaced(value: string | null | undefined): string {
+    const s = String(value || '').trim();
+    return s ? s.split('').join(' ') : '—';
+  }
+
+  protected amountInWords(amount: number): string {
+    return `Rupees ${numberToWords(Math.round(amount || 0))} Only`;
+  }
+
+  protected printBill(): void {
+    const bill = this.bill();
+    if (!bill) return;
+    const grand = bill.summary?.grandTotal ?? bill.totalAmount;
+    const taTotal = (bill.summary?.da || 0) + (bill.summary?.ta || 0);
+    printBillHtml(
+      buildBillPrintHtml(bill, this.amountInWords(grand), this.amountInWords(taTotal))
+    );
   }
 
   protected exportExcel(): void {
@@ -348,8 +422,12 @@ function rowMatches(r: RemunerationRow, q: string): boolean {
     r.bankAccNo,
     r.ifsc,
     r.taLabel,
+    r.daLabel,
     r.status,
-    r.voucherNo
+    r.voucherNo,
+    r.grossAmount,
+    r.tds,
+    r.netAmount
   ]
     .filter(Boolean)
     .some((v) => String(v).toLowerCase().includes(q));

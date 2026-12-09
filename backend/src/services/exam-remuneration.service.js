@@ -160,16 +160,21 @@ const computeRow = (raw, approval, daDays, taKm) => {
   const tdsDefault = isAidedOrGov(nature) ? round2(remTotal * 0.1) : 0;
 
   // DA: use tblAllowance when set; else Proc_ExaminerDACalculate rule
-  const calcDa = (daDays || 0) * daRate(nature);
+  const days = num(daDays);
+  const rate = daRate(nature);
+  const calcDa = days * rate;
   const displayDa = spDa > 0 ? spDa : calcDa;
   const kpiDa = hasStoredAmounts && approval.da != null ? num(approval.da) : spDa > 0 ? spDa : calcDa;
+  // Portal style: "2400.00 / 4 day(s) x 600"
+  const daLabel =
+    spDa <= 0 && days > 0 ? `${round2(calcDa).toFixed(2)} / ${days} day(s) x ${rate}` : null;
 
   // TA: km × ₹5 (portal label); fall back to tblAllowance TA
   const km = num(taKm);
   const calcTa = round2(km * 5);
   const displayTa = calcTa > 0 ? calcTa : spTa;
   const kpiTa = hasStoredAmounts && approval.ta != null ? num(approval.ta) : calcTa > 0 ? calcTa : spTa;
-  const taLabel = km > 0 ? `${km} km × ₹5` : null;
+  const taLabel = km > 0 ? `${round2(calcTa).toFixed(2)} / ${km} km x 5` : null;
 
   const twf = hasStoredAmounts && approval.twf != null ? num(approval.twf) : twfDefault;
   const tds = hasStoredAmounts && approval.tds != null ? num(approval.tds) : tdsDefault;
@@ -204,6 +209,8 @@ const computeRow = (raw, approval, daDays, taKm) => {
     amount,
     da: displayDa,
     daKpi: kpiDa,
+    daDays: days,
+    daLabel,
     ta: displayTa,
     taKpi: kpiTa,
     taKm: km,
