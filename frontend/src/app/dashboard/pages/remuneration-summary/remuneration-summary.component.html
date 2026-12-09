@@ -114,7 +114,10 @@
         Reset
       </button>
       <button type="button" class="btn btn--excel" (click)="exportExcel()" [disabled]="!filteredRows().length">
-        Export
+        Export To Excel
+      </button>
+      <button type="button" class="btn btn--pdf" (click)="downloadPdf()" [disabled]="!filteredRows().length">
+        Download PDF
       </button>
     </div>
   </form>
@@ -132,24 +135,27 @@
     </div>
   } @else {
     <div class="table-wrap">
-      <table class="grid">
+      <table class="grid grid--wide">
         <thead>
           <tr>
-            <th class="col-sn">S.No.</th>
-            <th>Evl Code</th>
+            <th class="col-sn">#</th>
+            <th>Evaluator Code</th>
             <th>Examiner Name</th>
+            <th>Nature of Appointment</th>
+            <th>Bank Acc. No</th>
+            <th>IFSC</th>
             <th>Subject</th>
-            <th>College</th>
+            <th class="col-num">Total</th>
+            <th class="col-num">TWF</th>
+            <th class="col-num">DA</th>
+            <th class="col-num">TA</th>
+            <th class="col-num">Gross</th>
+            <th class="col-num">TDS</th>
+            <th class="col-num">Net Amount</th>
             @if (view() === 'approval' || view() === 'twf-it') {
               <th>Status</th>
             }
             <th>Voucher No</th>
-            <th>Gross</th>
-            <th>TDS</th>
-            @if (view() !== 'summary') {
-              <th>TWF</th>
-            }
-            <th>Net</th>
             <th>Approved On</th>
           </tr>
         </thead>
@@ -159,20 +165,23 @@
               <td class="col-sn">{{ item.sn }}</td>
               <td>{{ item.row.evlCode || '—' }}</td>
               <td>{{ item.row.examinerName || '—' }}</td>
+              <td>{{ item.row.natureOfAppointment || '—' }}</td>
+              <td class="mono">{{ item.row.bankAccNo || '—' }}</td>
+              <td class="mono">{{ item.row.ifsc || '—' }}</td>
               <td>{{ item.row.subject || '—' }}</td>
-              <td>{{ item.row.college || '—' }}</td>
+              <td class="num">{{ remTotal(item.row) | number: '1.2-2' }}</td>
+              <td class="num">{{ (item.row.twf || 0) | number: '1.2-2' }}</td>
+              <td class="num">{{ (item.row.da || 0) | number: '1.2-2' }}</td>
+              <td class="num">{{ (item.row.ta || 0) | number: '1.2-2' }}</td>
+              <td class="num">{{ item.row.grossAmount | number: '1.2-2' }}</td>
+              <td class="num">{{ item.row.tds | number: '1.2-2' }}</td>
+              <td class="num num--net">{{ item.row.netAmount | number: '1.2-2' }}</td>
               @if (view() === 'approval' || view() === 'twf-it') {
                 <td>
                   <span class="status" [attr.data-status]="item.row.status">{{ statusLabel(item.row.status) }}</span>
                 </td>
               }
               <td>{{ item.row.voucherNo || '—' }}</td>
-              <td class="num">{{ item.row.grossAmount | number: '1.2-2' }}</td>
-              <td class="num">{{ item.row.tds | number: '1.2-2' }}</td>
-              @if (view() !== 'summary') {
-                <td class="num">{{ (item.row.twf || 0) | number: '1.2-2' }}</td>
-              }
-              <td class="num">{{ item.row.netAmount | number: '1.2-2' }}</td>
               <td>{{ item.row.approvedOnDisplay || item.row.approvedOn || '—' }}</td>
             </tr>
           }

@@ -186,16 +186,33 @@ const getReport = async (filters = {}) => {
     if (subject) {
       rows = rows.filter((r) => String(r.subject || '').toLowerCase() === subject.toLowerCase());
     }
-    // Payment list has no nature column — enrich from report when nature filter set.
+
+    // Payment list lacks Nature / Remuneration Total — enrich from GetExaminerRenumerationReport
+    // so the summary table matches the portal PDF columns.
+    const reportMap = await loadReportMap(pool, { examinerCode, subject: null, nature: null });
+    rows = rows.map((r) => {
+      const extra = reportMap.get(String(r.evlCode || '').toUpperCase());
+      const remUg = extra?.remunerationUg || 0;
+      const remPg = extra?.remunerationPg || 0;
+      const remTotal = remUg + remPg || Math.max(0, num(r.grossAmount) - num(r.da) - num(r.ta) + num(r.twf));
+      return {
+        ...r,
+        natureOfAppointment: extra?.natureOfAppointment || r.natureOfAppointment || null,
+        bankAccNo: r.bankAccNo || extra?.bankAccNo || null,
+        ifsc: r.ifsc || extra?.ifsc || null,
+        remunerationUg: remUg,
+        remunerationPg: remPg,
+        remunerationTotal: remTotal,
+        paperSetter: extra?.paperSetter || 0,
+        totalCopiesUg: extra?.totalCopiesUg || 0,
+        totalCopiesPg: extra?.totalCopiesPg || 0,
+      };
+    });
+
     if (nature) {
-      const reportMap = await loadReportMap(pool, { examinerCode, subject, nature: null });
-      rows = rows
-        .map((r) => {
-          const extra = reportMap.get(String(r.evlCode || '').toUpperCase());
-          return { ...r, natureOfAppointment: extra?.natureOfAppointment || null };
-        })
-        .filter((r) => matchesText(r, null, nature));
+      rows = rows.filter((r) => matchesText(r, null, nature));
     }
+
     const summary = buildSummary(rows);
     return {
       view: view === 'bank-payment' ? 'bank-payment' : 'summary',
@@ -241,6 +258,8 @@ const getReport = async (filters = {}) => {
     const tds = a.tds || 0;
     const twf = a.twf || 0;
     const net = a.netAmount || gross - tds;
+    const remUg = rep?.remunerationUg || 0;
+    const remPg = rep?.remunerationPg || 0;
     rows.push({
       evlCode: a.evaluatorCode,
       examinerName: rep?.examinerName || null,
@@ -255,8 +274,9 @@ const getReport = async (filters = {}) => {
       da: a.da || rep?.da || 0,
       ta: a.ta || rep?.ta || 0,
       paperSetter: rep?.paperSetter || 0,
-      remunerationUg: rep?.remunerationUg || 0,
-      remunerationPg: rep?.remunerationPg || 0,
+      remunerationUg: remUg,
+      remunerationPg: remPg,
+      remunerationTotal: remUg + remPg,
       totalCopiesUg: rep?.totalCopiesUg || 0,
       totalCopiesPg: rep?.totalCopiesPg || 0,
       grossAmount: gross,

@@ -4,6 +4,10 @@ import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } 
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { environment } from '../../../../environments/environment';
+import {
+  buildSummaryPdfHtml as createRemunerationSummaryPdf,
+  printHtml as openRemunerationPrint
+} from './remuneration-summary-print';
 
 type SummaryView = 'summary' | 'approval' | 'twf-it' | 'bank-payment';
 
@@ -33,6 +37,8 @@ interface SummaryRow {
   paperSetter?: number;
   remunerationUg?: number;
   remunerationPg?: number;
+  /** Portal PDF “Total” = Remuneration UG + PG. */
+  remunerationTotal?: number;
   totalCopiesUg?: number;
   totalCopiesPg?: number;
   grossAmount: number;
@@ -168,7 +174,7 @@ export class RemunerationSummaryComponent implements OnInit {
       case 'bank-payment':
         return 'Bank Payment List';
       default:
-        return 'Remuneration Summary';
+        return 'Examiner Remuneration Summary (Approved)';
     }
   });
 
@@ -181,9 +187,25 @@ export class RemunerationSummaryComponent implements OnInit {
       case 'bank-payment':
         return 'Bank payment list of approved remuneration';
       default:
-        return 'Summary of approved remuneration records';
+        return 'Examiner wise approved remuneration — same columns as portal PDF';
     }
   });
+
+  protected remTotal(row: SummaryRow): number {
+    if (row.remunerationTotal != null) return Number(row.remunerationTotal) || 0;
+    return (Number(row.remunerationUg) || 0) + (Number(row.remunerationPg) || 0);
+  }
+
+  protected reportAsOn(): string {
+    const dates = this.filteredRows()
+      .map((r) => r.approvedOnDisplay || r.approvedOn)
+      .filter(Boolean) as string[];
+    if (!dates.length) {
+      const now = new Date();
+      return `${String(now.getDate()).padStart(2, '0')}-${String(now.getMonth() + 1).padStart(2, '0')}-${now.getFullYear()}`;
+    }
+    return dates.sort().at(-1) || '—';
+  }
 
   ngOnInit(): void {
     this.http
@@ -309,19 +331,20 @@ export class RemunerationSummaryComponent implements OnInit {
     this.error.set('');
     const headers = [
       '#',
-      'Evl Code',
+      'Evaluator Code',
       'Examiner Name',
+      'Nature of Appointment',
+      'Bank Acc. No',
+      'IFSC',
       'Subject',
-      'College',
-      'Nature',
-      'Voucher No',
-      'Status',
-      'Gross Amount',
-      'TDS',
+      'Total',
       'TWF',
       'DA',
       'TA',
+      'Gross',
+      'TDS',
       'Net Amount',
+      'Voucher No',
       'Approved On'
     ];
     const lines = [
@@ -331,17 +354,18 @@ export class RemunerationSummaryComponent implements OnInit {
           i + 1,
           csv(r.evlCode),
           csv(r.examinerName),
-          csv(r.subject),
-          csv(r.college),
           csv(r.natureOfAppointment),
-          csv(r.voucherNo),
-          csv(this.statusLabel(r.status)),
-          r.grossAmount ?? 0,
-          r.tds ?? 0,
+          csv(r.bankAccNo),
+          csv(r.ifsc),
+          csv(r.subject),
+          this.remTotal(r),
           r.twf ?? 0,
           r.da ?? 0,
           r.ta ?? 0,
+          r.grossAmount ?? 0,
+          r.tds ?? 0,
           r.netAmount ?? 0,
+          csv(r.voucherNo),
           csv(r.approvedOnDisplay || r.approvedOn)
         ].join(',')
       )
@@ -350,9 +374,41 @@ export class RemunerationSummaryComponent implements OnInit {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `remuneration-${this.view()}.csv`;
+    a.download = `Examiner-Remuneration-Summary-${this.view()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+  }
+
+  /** Portal-style PDF: Examiner Remuneration Summary (Approved). */
+  protected downloadPdf(): void {
+    const list = this.filteredRows();
+    if (!list.length) {
+      this.error.set('No rows to download.');
+      return;
+    }
+    this.error.set('');
+    openRemunerationPrint(
+      createRemunerationSummaryPdf({
+        reportAsOn: this.reportAsOn().replace(/\//g, '-'),
+        rows: list.map((r) => ({
+          evlCode: r.evlCode,
+          examinerName: r.examinerName,
+          natureOfAppointment: r.natureOfAppointment ?? null,
+          bankAccNo: r.bankAccNo ?? null,
+          ifsc: r.ifsc ?? null,
+          subject: r.subject,
+          total: this.remTotal(r),
+          twf: r.twf ?? 0,
+          da: r.da ?? 0,
+          ta: r.ta ?? 0,
+          grossAmount: r.grossAmount ?? 0,
+          tds: r.tds ?? 0,
+          netAmount: r.netAmount ?? 0,
+          voucherNo: r.voucherNo ?? null,
+          approvedOn: r.approvedOnDisplay || r.approvedOn || null
+        }))
+      })
+    );
   }
 }
 
@@ -368,6 +424,10 @@ function rowMatches(r: SummaryRow, q: string): boolean {
     r.bankAccNo,
     r.ifsc,
     r.approvedOnDisplay,
+    r.remunerationTotal,
+    r.da,
+    r.ta,
+    r.twf,
     r.grossAmount,
     r.tds,
     r.netAmount

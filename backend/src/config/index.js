@@ -32,6 +32,14 @@ module.exports = {
   },
   /** How long dashboard aggregates are reused before querying the database again. */
   dashboardCacheMs: Number(process.env.DASHBOARD_CACHE_SECONDS || 1800) * 1000,
+  /**
+   * Startup warm-up for heavy dashboard queries.
+   * off (production default) | core | all
+   * Set WARMUP_ON_START=core|all|off — true/1 → core, false/0 → off.
+   */
+  warmupOnStart: parseWarmup(process.env.WARMUP_ON_START, process.env.NODE_ENV),
+  /** Delay before warm-up so listen / health checks succeed first. */
+  warmupDelayMs: Number(process.env.WARMUP_DELAY_MS || 15000),
   /** Public origin for `~/Content/...` evaluator uploads (photo, sign, aadhar, …). */
   evaluatorFileBaseUrl: (process.env.EVALUATOR_FILE_BASE_URL || 'https://vbspuresult.org.in').replace(/\/$/, ''),
   auth: {
@@ -53,4 +61,13 @@ function parseUsers(value) {
       return { email: entry.slice(0, at).trim().toLowerCase(), passwordHash: entry.slice(at + 1).trim() };
     })
     .filter((u) => u.email && u.passwordHash);
+}
+
+function parseWarmup(value, nodeEnv) {
+  const raw = String(value ?? '').trim().toLowerCase();
+  if (raw === 'all') return 'all';
+  if (raw === 'core' || raw === 'true' || raw === '1' || raw === 'yes') return 'core';
+  if (raw === 'off' || raw === 'false' || raw === '0' || raw === 'no') return 'off';
+  // Production must not hammer SQL on every PM2 restart.
+  return String(nodeEnv || '').toLowerCase() === 'production' ? 'off' : 'core';
 }
