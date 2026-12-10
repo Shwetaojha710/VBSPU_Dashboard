@@ -347,8 +347,8 @@
     "title": "Fee Collection vs Target (AY 2024-25)",
     "collected": {
       "label": "Fee Collection",
-      "display": "152.8 Cr",
-      "percent": 78
+      "display": "0",
+      "percent": 0
     },
     "target": {
       "label": "Target",

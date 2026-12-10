@@ -88,6 +88,8 @@ FROM dbo.Student_Data s LEFT JOIN dbo.M_Session m ON m.SessionId = s.SessionId
 WHERE ${inScopeExact('s.CollegeCode')}
 GROUP BY s.SessionId, m.Session
 ORDER BY s.SessionId;
+
+SELECT COUNT(*) AS totalStudents FROM dbo.Student_Data WITH (NOLOCK);
 `;
 
 const toTitle = (s) => s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
@@ -160,19 +162,19 @@ const recentActivity = (uploads, grievances) =>
 const fetchSummary = async () => {
   const pool = await getPool();
   const { recordsets } = await pool.request().query(SUMMARY_QUERY);
-  const [[totals], districts, sessions, grievanceMonths, [phd], uploads, grievances, enrollmentRows] = recordsets;
+  const [[totals], districts, sessions, grievanceMonths, [phd], uploads, grievances, enrollmentRows, [studentCount]] =
+    recordsets;
   const [latest, previous] = sessions;
   const enrollment = enrollmentRows
     .map((r) => ({ session: academicYear(r.session), students: r.students }))
     .slice(-YEARS_SHOWN);
-  const [currentEnrollment, previousEnrollment] = enrollment.slice(-2).reverse();
 
   return {
     source: 'database',
     generatedAt: new Date().toISOString(),
     resultSession: latest ? latest.session : null,
     stats: {
-      totalStudents: currentEnrollment ? currentEnrollment.students : 0,
+      totalStudents: studentCount ? studentCount.totalStudents : 0,
       affiliatedColleges: totals.affiliatedColleges,
       /** Colleges whose first student registrations are in the current session. */
       newColleges: totals.newColleges,
@@ -187,7 +189,7 @@ const fetchSummary = async () => {
     },
     /** Comparison values for the "vs last ..." trends. */
     previous: {
-      totalStudents: previousEnrollment ? previousEnrollment.students : 0,
+      totalStudents: 0,
       facultyAndStaff: totals.evaluatorsPrevious,
       activeGrievances: totals.activeGrievancesPrevious,
       pendingApprovals: totals.pendingEvaluatorApprovalsPrevious,
@@ -207,6 +209,6 @@ const fetchSummary = async () => {
 };
 
 /** Cached summary, so the large student and result tables are not scanned on every page load. */
-const getSummary = cached(fetchSummary, config.dashboardCacheMs, 'summary-v2');
+const getSummary = cached(fetchSummary, config.dashboardCacheMs, 'summary-v3');
 
 module.exports = { getSummary, RESULTS_CTE, YEARS_SHOWN, toTitle, academicYear };

@@ -15,7 +15,7 @@ const LIVE_CAPTIONS: Partial<Record<StatKey, (s: DashboardSummary['stats']) => s
   facultyAndStaff: () => 'registered evaluators',
   pendingApprovals: () => 'evaluator approvals',
   activeGrievances: () => 'pending grievances',
-  totalStudents: () => 'unique registrations',
+  totalStudents: () => 'Student_Data',
   passedStudents: () => 'students passed'
 };
 
