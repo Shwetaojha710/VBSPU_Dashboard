@@ -10,8 +10,8 @@ const { getPool2ForDatabase, sql } = require('../config/db');
  *   dbo.Lot_Allotment    → evaluation allotment + receive (teacher / copies)
  *   dbo.Course           → UG/PG (FK_CourseType)
  *   dbo.tbl_CopyFlap     → flap scanned + AnsNo correction
- *   dbo.OMR_SHEET_New    → OMR sheet imports
- *   dbo.AWARD_SHEET_NEw  → award OCR (M_OCR) / award-OMR (M_OMR)
+ *   dbo.OMR_SHEET_New    → OMR scanned (only source; no award-sheet fallback)
+ *   dbo.AWARD_SHEET_NEw  → award scanned (M_OCR)
  *
  * The whole database is the session, so queries do not filter rows by year.
  */
@@ -142,7 +142,6 @@ const loadPipeline = async ({ year, level }) => {
   const awardSql = `
     SELECT
       COUNT(*) AS awardRows,
-      SUM(CASE WHEN NULLIF(LTRIM(RTRIM(M_OMR)), '') IS NOT NULL THEN 1 ELSE 0 END) AS omrOnAward,
       SUM(CASE WHEN NULLIF(LTRIM(RTRIM(M_OCR)), '') IS NOT NULL THEN 1 ELSE 0 END) AS awardImported
     FROM dbo.AWARD_SHEET_NEw WITH (NOLOCK)
   `;
@@ -174,7 +173,7 @@ const loadPipeline = async ({ year, level }) => {
       (result) => ({ ok: true, result }),
       (err) => {
         console.error('Copy scan award count failed:', err.message);
-        return { ok: false, result: { recordset: [{ awardRows: 0, omrOnAward: 0, awardImported: 0 }] } };
+        return { ok: false, result: { recordset: [{ awardRows: 0, awardImported: 0 }] } };
       }
     ),
   ]);
@@ -191,10 +190,7 @@ const loadPipeline = async ({ year, level }) => {
   // When receive-after-eval is not yet filled, use coded copies as scan baseline.
   const scanBase = received > 0 ? received : barcodeCoded;
 
-  // Prefer dedicated OMR_SHEET_New; fall back to award-sheet M_OMR if OMR table empty.
-  const omrFromSheet = num(omrRow.scannedImported);
-  const omrFromAward = num(award.omrOnAward);
-  const omrImported = omrFromSheet > 0 ? omrFromSheet : omrFromAward;
+  const omrImported = num(omrRow.scannedImported);
 
   const flapAvailable = levelKey === 'all';
   const flap = {
@@ -239,7 +235,7 @@ const loadPipeline = async ({ year, level }) => {
         barcode: 'dbo.STUDENT_MARKS + dbo.LOT',
         allottedReceived: 'dbo.Lot_Allotment',
         flap: 'dbo.tbl_CopyFlap',
-        omr: omrFromSheet > 0 ? 'dbo.OMR_SHEET_New' : 'dbo.AWARD_SHEET_NEw.M_OMR',
+        omr: 'dbo.OMR_SHEET_New',
         award: 'dbo.AWARD_SHEET_NEw.M_OCR',
       },
     },
@@ -629,24 +625,15 @@ const getScanStageDetails = async ({ year, stage, page, pageSize, search }) => {
 
   let result;
   if (stage === 'omr') {
-    // Same source rule as pipeline summary: prefer OMR_SHEET_New; if empty,
-    // fall back to AWARD_SHEET_NEw.M_OMR (that is where the KPI count comes from).
-    const sheetCount = await pool.request().query(`
-        SELECT TOP 1 1 AS n
-        FROM dbo.OMR_SHEET_New WITH (NOLOCK)
-      `);
-    const useOmrSheet = num(sheetCount.recordset?.[0]?.n) > 0;
-
-    if (useOmrSheet) {
-      // OMR_SHEET_New has no Course column — resolve name via Student_Data.RollNo.
-      const courseExpr = `
+    // OMR_SHEET_New has no Course column — resolve name via Student_Data.RollNo.
+    const courseExpr = `
       CASE
         WHEN ISNULL(NULLIF(LTRIM(RTRIM(S.CourseName)), ''), '—') IN ('B.A.', 'B. A.') THEN 'B. A.'
         WHEN ISNULL(NULLIF(LTRIM(RTRIM(S.CourseName)), ''), '—') IN ('B.Sc.', 'B. Sc.') THEN 'B. Sc.'
         ELSE ISNULL(NULLIF(LTRIM(RTRIM(S.CourseName)), ''), '—')
       END`;
-      const omrSearch = search ? `HAVING ${courseExpr} LIKE @search` : '';
-      result = await req.query(`
+    const omrSearch = search ? `HAVING ${courseExpr} LIKE @search` : '';
+    result = await req.query(`
       ;WITH Stud AS (
         SELECT RollNo, CourseName,
           ROW_NUMBER() OVER (PARTITION BY RollNo ORDER BY StudentId DESC) AS rn
@@ -662,18 +649,6 @@ const getScanStageDetails = async ({ year, stage, page, pageSize, search }) => {
       ${omrSearch}
       ORDER BY scanned DESC
     `);
-    } else {
-      result = await req.query(`
-      SELECT
-        ISNULL(NULLIF(LTRIM(RTRIM(Course)), ''), '—') AS course,
-        COUNT(*) AS scanned
-      FROM dbo.AWARD_SHEET_NEw WITH (NOLOCK)
-      WHERE NULLIF(LTRIM(RTRIM(M_OMR)), '') IS NOT NULL
-        ${searchSql}
-      GROUP BY ISNULL(NULLIF(LTRIM(RTRIM(Course)), ''), '—')
-      ORDER BY scanned DESC
-    `);
-    }
   } else {
     result = await req.query(`
       SELECT
