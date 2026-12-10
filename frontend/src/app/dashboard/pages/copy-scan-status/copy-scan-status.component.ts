@@ -466,6 +466,7 @@ export class CopyScanStatusComponent implements OnInit {
           this.detailTotalRows.set(res.totalRows ?? 0);
           this.detailTotalCopies.set(res.totalCopies ?? 0);
           this.detailMessage.set(res.available === false ? res.message || '' : '');
+          if (!q && res.available !== false) this.syncStageTotal(stage, res);
           this.detailLoading.set(false);
         },
         error: () => {
@@ -475,6 +476,36 @@ export class CopyScanStatusComponent implements OnInit {
           this.detailError.set('Could not load stage details.');
         }
       });
+  }
+
+  /** Scanning is live, so keep the card equal to the (newer) unfiltered detail total. */
+  private syncStageTotal(stage: StageKey, res: DetailResponse): void {
+    const s = this.stages();
+    if (!s) return;
+    const total = res.totalCopies ?? 0;
+    switch (stage) {
+      case 'barcode':
+        this.stages.set({ ...s, barcodeCoded: total });
+        break;
+      case 'allotted':
+        this.stages.set({ ...s, allotted: total });
+        break;
+      case 'received':
+        this.stages.set({ ...s, receivedAfterEval: total });
+        break;
+      case 'flap':
+        this.stages.set({
+          ...s,
+          flap: { ...s.flap, scannedImported: total, codeCorrection: res.codeCorrection ?? s.flap.codeCorrection }
+        });
+        break;
+      case 'omr':
+        this.stages.set({ ...s, omr: { ...s.omr, scannedImported: total } });
+        break;
+      case 'award':
+        this.stages.set({ ...s, award: { ...s.award, scannedImported: total } });
+        break;
+    }
   }
 
   private pctNum(part: number, whole: number): number | null {

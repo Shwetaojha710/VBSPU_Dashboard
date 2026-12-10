@@ -247,7 +247,7 @@ const loadPipeline = async ({ year, level }) => {
 };
 
 const statusCache = new Map();
-const STATUS_TTL_MS = 120000;
+const STATUS_TTL_MS = 60000;
 
 const getStatus = async (filters = {}) => {
   const year = resolveYear(filters.year);
@@ -710,7 +710,7 @@ const getScanStageDetails = async ({ year, stage, page, pageSize, search }) => {
 };
 
 const detailCache = new Map();
-const DETAIL_TTL_MS = 180000;
+const DETAIL_TTL_MS = 60000;
 
 const getStageDetails = async (filters = {}) => {
   const stage = resolveStage(filters.stage);
