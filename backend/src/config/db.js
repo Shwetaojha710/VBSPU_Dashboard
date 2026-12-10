@@ -45,10 +45,19 @@ const getWritePool = poolFor(config.db, 'Database (write)', { readOnlyIntent: fa
 /** Second database, PU_2027: course-wise nominal rolls, marks and results (DB2_* in .env). */
 const getPool2 = poolFor(config.db2, 'Second database (DB2)');
 
+/** DB2 host, but a specific session database (e.g. PU_2026 / PU_2027). */
+const sessionPools = new Map();
+const getPool2ForDatabase = (database) => {
+  if (!sessionPools.has(database)) {
+    sessionPools.set(database, poolFor({ ...config.db2, database }, `Session database ${database}`));
+  }
+  return sessionPools.get(database)();
+};
+
 /** Third database, PU_2027: examiner remuneration summary / approval (DB3_* or DB2 host). */
 const getPool3 = poolFor(config.db3, 'PU_2027 database (DB3)');
 
 /** Writable PU_2027 pool for remuneration allowance / verification updates. */
 const getWritePool3 = poolFor(config.db3, 'PU_2027 database (DB3 write)', { readOnlyIntent: false });
 
-module.exports = { sql, getPool, getWritePool, getPool2, getPool3, getWritePool3 };
+module.exports = { sql, getPool, getWritePool, getPool2, getPool2ForDatabase, getPool3, getWritePool3 };

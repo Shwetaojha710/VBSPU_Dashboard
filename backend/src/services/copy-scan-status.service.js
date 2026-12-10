@@ -1,7 +1,8 @@
-const { getPool2, sql } = require('../config/db');
+const { getPool2ForDatabase, sql } = require('../config/db');
 
 /**
- * Copy Scan / Evaluation Tracking — PU_2027 (DB2_*) read-only SELECT only.
+ * Copy Scan / Evaluation Tracking — one session database per year on the DB2 host
+ * (Year 2026 → PU_2026, Year 2027 → PU_2027). Read-only SELECT only.
  * Never INSERT / UPDATE / DELETE.
  *
  * Tables:
@@ -12,7 +13,7 @@ const { getPool2, sql } = require('../config/db');
  *   dbo.OMR_SHEET_New    → OMR sheet imports
  *   dbo.AWARD_SHEET_NEw  → award OCR (M_OCR) / award-OMR (M_OMR)
  *
- * Connection: getPool2 with readOnlyIntent.
+ * The whole database is the session, so queries do not filter rows by year.
  */
 
 const num = (value) => {
@@ -46,10 +47,8 @@ const courseTypeFilter = (alias, level) => {
   return '';
 };
 
-/** LOT.PAPER_CODE uses YY/… (e.g. 26/872 = calendar 2026). LOT.DATE is unused. */
-const paperYearPrefix = (year) => `${String(resolveYear(year)).slice(-2)}/%`;
-const lotPaperYearFilter = (alias = 'L') =>
-  `AND LTRIM(RTRIM(${alias}.PAPER_CODE)) LIKE @paperPrefix`;
+const databaseForYear = (year) => `PU_${resolveYear(year)}`;
+const poolForYear = (year) => getPool2ForDatabase(databaseForYear(year));
 
 /** Max rows for "All" page size — avoids dumping millions of flap/OMR rows. */
 const PAGE_SIZE_ALL = 10000;
@@ -62,30 +61,13 @@ const lotFromSql = (level) =>
       ON C.Course = L.COURSE AND ISNULL(C.IsDeleted, 0) = 0`;
 
 const getFilters = async () => {
-  const current = String(new Date().getFullYear());
   const years = yearList();
-  const pool = await getPool2();
-  // Prefer years that actually appear in scan tables; fall back to calendar list.
-  let defaultYear = years.includes(current) ? current : years[0];
-  try {
-    const latest = await pool.request().query(`
-      SELECT MAX(y) AS maxYear FROM (
-        SELECT YEAR(CreatedDate) AS y FROM dbo.OMR_SHEET_New WITH (NOLOCK) WHERE CreatedDate IS NOT NULL
-        UNION ALL
-        SELECT YEAR(CreatedDate) FROM dbo.AWARD_SHEET_NEw WITH (NOLOCK) WHERE CreatedDate IS NOT NULL
-        UNION ALL
-        SELECT YEAR(Createddate) FROM dbo.tbl_CopyFlap WITH (NOLOCK) WHERE Createddate IS NOT NULL
-      ) x
-    `);
-    const maxYear = Number(latest.recordset?.[0]?.maxYear);
-    if (maxYear && years.includes(String(maxYear))) defaultYear = String(maxYear);
-  } catch (err) {
-    console.error('Copy scan filter year probe failed:', err.message);
-  }
+  const defaultYear = years[years.length - 1];
   return {
     years,
     defaultYear,
-    database: 'PU_2027',
+    databases: Object.fromEntries(years.map((y) => [y, databaseForYear(y)])),
+    database: databaseForYear(defaultYear),
     readOnly: true,
     levels: [
       { value: 'all', label: 'All' },
@@ -98,11 +80,9 @@ const getFilters = async () => {
 const loadPipeline = async ({ year, level }) => {
   const y = resolveYear(year);
   const levelKey = resolveLevel(level);
-  const pool = await getPool2();
+  const pool = await poolForYear(y);
 
-  // LOT.DATE unused (1900). Year from PAPER_CODE prefix YY/… (25/ → 2025, 26/ → 2026).
-  const paperPrefix = paperYearPrefix(y);
-  const lotReq = pool.request().input('paperPrefix', sql.VarChar(10), paperPrefix);
+  const lotReq = pool.request();
   const lotSql = `
     SELECT
       ISNULL(SUM(TRY_CAST(L.NO_OF_COPIES AS int)), 0) AS totalCopies,
@@ -112,15 +92,10 @@ const loadPipeline = async ({ year, level }) => {
       COUNT(*) AS lotCount
     ${lotFromSql(levelKey)}
     WHERE 1 = 1
-      ${lotPaperYearFilter('L')}
       ${courseTypeFilter('C', levelKey)}
   `;
 
-  // Evaluation allotment / receive — by allotment year + matching LOT paper year.
-  const allotReq = pool
-    .request()
-    .input('year', sql.Int, y)
-    .input('paperPrefix', sql.VarChar(10), paperPrefix);
+  const allotReq = pool.request();
   const allotFrom =
     levelKey === 'all'
       ? `FROM dbo.Lot_Allotment A WITH (NOLOCK)
@@ -137,14 +112,11 @@ const loadPipeline = async ({ year, level }) => {
         THEN TRY_CAST(A.NoOfCopies AS int) ELSE 0 END), 0) AS receivedAfterEval,
       COUNT(*) AS allotRows
     ${allotFrom}
-    WHERE A.DateCreated IS NOT NULL
-      AND YEAR(A.DateCreated) = @year
-      AND (L.LOT_NO IS NULL OR LTRIM(RTRIM(L.PAPER_CODE)) LIKE @paperPrefix)
+    WHERE 1 = 1
       ${courseTypeFilter('C', levelKey)}
   `;
 
-  // Flap: filter by Createddate calendar year (same as OMR / Award).
-  const flapReq = pool.request().input('year', sql.Int, y);
+  const flapReq = pool.request();
   const flapSql = `
     SELECT
       COUNT(*) AS scannedImported,
@@ -152,25 +124,21 @@ const loadPipeline = async ({ year, level }) => {
         WHEN NULLIF(LTRIM(RTRIM(AnsNo)), '') IS NOT NULL THEN 1 ELSE 0
       END) AS codeCorrection
     FROM dbo.tbl_CopyFlap WITH (NOLOCK)
-    WHERE Createddate IS NOT NULL
-      AND YEAR(Createddate) = @year
   `;
 
-  const omrReq = pool.request().input('year', sql.Int, y);
+  const omrReq = pool.request();
   const omrSql = `
     SELECT COUNT(*) AS scannedImported
     FROM dbo.OMR_SHEET_New WITH (NOLOCK)
-    WHERE CreatedDate IS NOT NULL AND YEAR(CreatedDate) = @year
   `;
 
-  const awardReq = pool.request().input('year', sql.Int, y);
+  const awardReq = pool.request();
   const awardSql = `
     SELECT
       COUNT(*) AS awardRows,
       SUM(CASE WHEN NULLIF(LTRIM(RTRIM(M_OMR)), '') IS NOT NULL THEN 1 ELSE 0 END) AS omrOnAward,
       SUM(CASE WHEN NULLIF(LTRIM(RTRIM(M_OCR)), '') IS NOT NULL THEN 1 ELSE 0 END) AS awardImported
     FROM dbo.AWARD_SHEET_NEw WITH (NOLOCK)
-    WHERE CreatedDate IS NOT NULL AND YEAR(CreatedDate) = @year
   `;
 
   const [lotResult, allotSettled, flapResult, omrSettled, awardSettled] = await Promise.all([
@@ -253,7 +221,7 @@ const loadPipeline = async ({ year, level }) => {
       lotCount: num(lot.lotCount),
       allotRows: num(allot.allotRows),
       awardDistinctCopies: num(award.awardRows),
-      database: 'PU_2027',
+      database: databaseForYear(y),
       readOnly: true,
       source: {
         barcode: 'dbo.LOT',
@@ -332,12 +300,10 @@ const mapLotRow = (r, index, offset) => ({
   lots: r.lots != null ? num(r.lots) : null,
 });
 
-/** Barcode-coded lots from dbo.LOT (course / paper), filtered by PAPER_CODE year. */
+/** Barcode-coded lots from dbo.LOT (course / paper). */
 const getBarcodeStageDetails = async ({ year, level, page, pageSize, search }) => {
-  const pool = await getPool2();
+  const pool = await poolForYear(year);
   const offset = (page - 1) * pageSize;
-  const y = resolveYear(year);
-  const paperPrefix = paperYearPrefix(y);
   const searchSql = search
     ? `AND (
         L.LOT_NO LIKE @search OR L.LOT_BARCODE LIKE @search OR L.COURSE LIKE @search
@@ -347,15 +313,13 @@ const getBarcodeStageDetails = async ({ year, level, page, pageSize, search }) =
     : '';
   const where = `
     WHERE NULLIF(LTRIM(RTRIM(L.LOT_BARCODE)), '') IS NOT NULL
-      ${lotPaperYearFilter('L')}
       ${courseTypeFilter('C', level)}
       ${searchSql}
   `;
 
-  const countReq = pool.request().input('paperPrefix', sql.VarChar(10), paperPrefix);
+  const countReq = pool.request();
   const listReq = pool
     .request()
-    .input('paperPrefix', sql.VarChar(10), paperPrefix)
     .input('offset', sql.Int, offset)
     .input('pageSize', sql.Int, pageSize);
   if (search) {
@@ -398,10 +362,8 @@ const getBarcodeStageDetails = async ({ year, level, page, pageSize, search }) =
 
 /** Allotted / received rows from dbo.Lot_Allotment + LOT (course) + teacher. */
 const getAllotmentStageDetails = async ({ year, level, stage, page, pageSize, search }) => {
-  const pool = await getPool2();
+  const pool = await poolForYear(year);
   const offset = (page - 1) * pageSize;
-  const y = resolveYear(year);
-  const paperPrefix = paperYearPrefix(y);
   const receivedOnly = stage === 'received';
   // ExaminerName is often null in Lot_Allotment — resolve from Evaluators / PU_Evaluators_Final.
   const teacherApply = `
@@ -442,22 +404,15 @@ const getAllotmentStageDetails = async ({ year, level, stage, page, pageSize, se
       )`
     : '';
   const where = `
-    WHERE A.DateCreated IS NOT NULL
-      AND YEAR(A.DateCreated) = @year
-      AND (L.LOT_NO IS NULL OR LTRIM(RTRIM(L.PAPER_CODE)) LIKE @paperPrefix)
+    WHERE 1 = 1
       ${receivedOnly ? 'AND (A.isReceived = 1 OR A.DateReceived IS NOT NULL)' : ''}
       ${courseTypeFilter('C', level)}
       ${searchSql}
   `;
 
-  const countReq = pool
-    .request()
-    .input('year', sql.Int, y)
-    .input('paperPrefix', sql.VarChar(10), paperPrefix);
+  const countReq = pool.request();
   const listReq = pool
     .request()
-    .input('year', sql.Int, y)
-    .input('paperPrefix', sql.VarChar(10), paperPrefix)
     .input('offset', sql.Int, offset)
     .input('pageSize', sql.Int, pageSize);
   if (search) {
@@ -522,10 +477,8 @@ const getLotStageDetails = async ({ year, level, stage, page, pageSize, search }
 };
 
 const getFlapStageDetails = async ({ year, page, pageSize, search }) => {
-  const pool = await getPool2();
+  const pool = await poolForYear(year);
   const offset = (page - 1) * pageSize;
-  const y = resolveYear(year);
-  const yearSql = `AND Createddate IS NOT NULL AND YEAR(Createddate) = @year`;
   const searchSql = search
     ? `AND (
         BarCode LIKE @search OR RollNo LIKE @search OR [PAPER CODE] LIKE @search
@@ -534,10 +487,9 @@ const getFlapStageDetails = async ({ year, page, pageSize, search }) => {
       )`
     : '';
 
-  const countReq = pool.request().input('year', sql.Int, y);
+  const countReq = pool.request();
   const listReq = pool
     .request()
-    .input('year', sql.Int, y)
     .input('offset', sql.Int, offset)
     .input('pageSize', sql.Int, pageSize);
   countReq.timeout = 90000;
@@ -555,7 +507,6 @@ const getFlapStageDetails = async ({ year, page, pageSize, search }) => {
              SUM(CASE WHEN NULLIF(LTRIM(RTRIM(AnsNo)), '') IS NOT NULL THEN 1 ELSE 0 END) AS codeCorrection
       FROM dbo.tbl_CopyFlap WITH (NOLOCK)
       WHERE 1 = 1
-        ${yearSql}
         ${searchSql}
     `),
     listReq.query(`
@@ -587,7 +538,6 @@ const getFlapStageDetails = async ({ year, page, pageSize, search }) => {
           FlapId, BarCode, RollNo, AnsNo, Course, Lot, Status, CatchNo, [PAPER CODE]
         FROM dbo.tbl_CopyFlap WITH (NOLOCK)
         WHERE 1 = 1
-          ${yearSql}
           ${searchSql}
         ORDER BY FlapId DESC
         OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY
@@ -638,26 +588,21 @@ const getFlapStageDetails = async ({ year, page, pageSize, search }) => {
 };
 
 const getScanStageDetails = async ({ year, stage, page, pageSize, search }) => {
-  const pool = await getPool2();
+  const pool = await poolForYear(year);
   const offset = (page - 1) * pageSize;
-  const y = resolveYear(year);
   const searchSql = search ? `AND Course LIKE @search` : '';
 
-  const req = pool.request().input('year', sql.Int, y);
-  req.timeout = 60000;
+  const req = pool.request();
+  req.timeout = 120000;
   if (search) req.input('search', sql.NVarChar(80), `%${search}%`);
 
   let result;
   if (stage === 'omr') {
-    // Same source rule as pipeline summary: prefer OMR_SHEET_New; if empty for the year,
+    // Same source rule as pipeline summary: prefer OMR_SHEET_New; if empty,
     // fall back to AWARD_SHEET_NEw.M_OMR (that is where the KPI count comes from).
-    const sheetCount = await pool
-      .request()
-      .input('year', sql.Int, y)
-      .query(`
-        SELECT COUNT(*) AS n
+    const sheetCount = await pool.request().query(`
+        SELECT TOP 1 1 AS n
         FROM dbo.OMR_SHEET_New WITH (NOLOCK)
-        WHERE CreatedDate IS NOT NULL AND YEAR(CreatedDate) = @year
       `);
     const useOmrSheet = num(sheetCount.recordset?.[0]?.n) > 0;
 
@@ -682,7 +627,6 @@ const getScanStageDetails = async ({ year, stage, page, pageSize, search }) => {
         COUNT(*) AS scanned
       FROM dbo.OMR_SHEET_New O WITH (NOLOCK)
       LEFT JOIN Stud S ON S.RollNo = O.RollNo AND S.rn = 1
-      WHERE O.CreatedDate IS NOT NULL AND YEAR(O.CreatedDate) = @year
       GROUP BY ${courseExpr}
       ${omrSearch}
       ORDER BY scanned DESC
@@ -693,8 +637,7 @@ const getScanStageDetails = async ({ year, stage, page, pageSize, search }) => {
         ISNULL(NULLIF(LTRIM(RTRIM(Course)), ''), '—') AS course,
         COUNT(*) AS scanned
       FROM dbo.AWARD_SHEET_NEw WITH (NOLOCK)
-      WHERE CreatedDate IS NOT NULL AND YEAR(CreatedDate) = @year
-        AND NULLIF(LTRIM(RTRIM(M_OMR)), '') IS NOT NULL
+      WHERE NULLIF(LTRIM(RTRIM(M_OMR)), '') IS NOT NULL
         ${searchSql}
       GROUP BY ISNULL(NULLIF(LTRIM(RTRIM(Course)), ''), '—')
       ORDER BY scanned DESC
@@ -707,8 +650,7 @@ const getScanStageDetails = async ({ year, stage, page, pageSize, search }) => {
         COUNT(*) AS lots,
         SUM(CASE WHEN NULLIF(LTRIM(RTRIM(M_OCR)), '') IS NOT NULL THEN 1 ELSE 0 END) AS scanned
       FROM dbo.AWARD_SHEET_NEw WITH (NOLOCK)
-      WHERE CreatedDate IS NOT NULL AND YEAR(CreatedDate) = @year
-        AND NULLIF(LTRIM(RTRIM(M_OCR)), '') IS NOT NULL
+      WHERE NULLIF(LTRIM(RTRIM(M_OCR)), '') IS NOT NULL
         ${searchSql}
       GROUP BY ISNULL(NULLIF(LTRIM(RTRIM(Course)), ''), '—')
       ORDER BY scanned DESC
@@ -752,7 +694,7 @@ const getStageDetails = async (filters = {}) => {
   const page = resolvePage(filters.page);
   const pageSize = resolvePageSize(filters.pageSize);
   const search = String(filters.search || '').trim().slice(0, 60);
-  const cacheKey = `pu2026:${year}:${level}:${stage}:${page}:${pageSize}:${search.toLowerCase()}`;
+  const cacheKey = `${databaseForYear(year)}:${level}:${stage}:${page}:${pageSize}:${search.toLowerCase()}`;
   const hit = detailCache.get(cacheKey);
   if (hit && Date.now() - hit.at < DETAIL_TTL_MS) return hit.value;
 
@@ -790,7 +732,7 @@ const getStageDetails = async (filters = {}) => {
     pageSize,
     search,
     available: true,
-    database: 'PU_2027',
+    database: databaseForYear(year),
     readOnly: true,
     ...detail,
   };
