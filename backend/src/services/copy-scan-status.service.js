@@ -11,7 +11,7 @@ const { getPool2ForDatabase, sql } = require('../config/db');
  *   dbo.Course           → UG/PG (FK_CourseType)
  *   dbo.tbl_CopyFlap     → flap scanned + AnsNo correction
  *   dbo.OMR_SHEET_New    → OMR scanned (only source; no award-sheet fallback)
- *   dbo.AWARD_SHEET_NEw  → award scanned (M_OCR)
+ *   dbo.AWARD_SHEET_NEw  → award scanned (every row)
  *
  * The whole database is the session, so queries do not filter rows by year.
  */
@@ -140,9 +140,7 @@ const loadPipeline = async ({ year, level }) => {
 
   const awardReq = pool.request();
   const awardSql = `
-    SELECT
-      COUNT(*) AS awardRows,
-      SUM(CASE WHEN NULLIF(LTRIM(RTRIM(M_OCR)), '') IS NOT NULL THEN 1 ELSE 0 END) AS awardImported
+    SELECT COUNT(*) AS awardRows
     FROM dbo.AWARD_SHEET_NEw WITH (NOLOCK)
   `;
 
@@ -173,7 +171,7 @@ const loadPipeline = async ({ year, level }) => {
       (result) => ({ ok: true, result }),
       (err) => {
         console.error('Copy scan award count failed:', err.message);
-        return { ok: false, result: { recordset: [{ awardRows: 0, awardImported: 0 }] } };
+        return { ok: false, result: { recordset: [{ awardRows: 0 }] } };
       }
     ),
   ]);
@@ -216,7 +214,7 @@ const loadPipeline = async ({ year, level }) => {
       },
       award: {
         receivedAfterEval: scanBase,
-        scannedImported: num(award.awardImported),
+        scannedImported: num(award.awardRows),
       },
     },
     meta: {
@@ -236,7 +234,7 @@ const loadPipeline = async ({ year, level }) => {
         allottedReceived: 'dbo.Lot_Allotment',
         flap: 'dbo.tbl_CopyFlap',
         omr: 'dbo.OMR_SHEET_New',
-        award: 'dbo.AWARD_SHEET_NEw.M_OCR',
+        award: 'dbo.AWARD_SHEET_NEw',
       },
     },
   };
@@ -654,9 +652,9 @@ const getScanStageDetails = async ({ year, stage, page, pageSize, search }) => {
       SELECT
         ISNULL(NULLIF(LTRIM(RTRIM(Course)), ''), '—') AS course,
         COUNT(*) AS lots,
-        SUM(CASE WHEN NULLIF(LTRIM(RTRIM(M_OCR)), '') IS NOT NULL THEN 1 ELSE 0 END) AS scanned
+        COUNT(*) AS scanned
       FROM dbo.AWARD_SHEET_NEw WITH (NOLOCK)
-      WHERE NULLIF(LTRIM(RTRIM(M_OCR)), '') IS NOT NULL
+      WHERE 1 = 1
         ${searchSql}
       GROUP BY ISNULL(NULLIF(LTRIM(RTRIM(Course)), ''), '—')
       ORDER BY scanned DESC
