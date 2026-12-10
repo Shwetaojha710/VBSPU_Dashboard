@@ -26,14 +26,7 @@ const display = (value) => {
   return s && s.toUpperCase() !== 'NULL' ? s : null;
 };
 
-const yearList = () => {
-  const current = new Date().getFullYear();
-  // Include at least through 2027 (PU_2027 / PAPER_CODE 27/).
-  const end = Math.max(current, 2027);
-  const years = [];
-  for (let y = end; y >= 2024; y -= 1) years.push(String(y));
-  return years;
-};
+const yearList = () => ['2026', '2027'];
 
 const resolveYear = (raw) => {
   const years = yearList();
@@ -150,12 +143,8 @@ const loadPipeline = async ({ year, level }) => {
       ${courseTypeFilter('C', levelKey)}
   `;
 
-  // Flap: most rows have NULL Createddate — count all for current session year; else year filter.
+  // Flap: filter by Createddate calendar year (same as OMR / Award).
   const flapReq = pool.request().input('year', sql.Int, y);
-  const flapYearSql =
-    y >= new Date().getFullYear()
-      ? ''
-      : `AND Createddate IS NOT NULL AND YEAR(Createddate) = @year`;
   const flapSql = `
     SELECT
       COUNT(*) AS scannedImported,
@@ -163,8 +152,8 @@ const loadPipeline = async ({ year, level }) => {
         WHEN NULLIF(LTRIM(RTRIM(AnsNo)), '') IS NOT NULL THEN 1 ELSE 0
       END) AS codeCorrection
     FROM dbo.tbl_CopyFlap WITH (NOLOCK)
-    WHERE 1 = 1
-      ${flapYearSql}
+    WHERE Createddate IS NOT NULL
+      AND YEAR(Createddate) = @year
   `;
 
   const omrReq = pool.request().input('year', sql.Int, y);
@@ -536,10 +525,7 @@ const getFlapStageDetails = async ({ year, page, pageSize, search }) => {
   const pool = await getPool2();
   const offset = (page - 1) * pageSize;
   const y = resolveYear(year);
-  const yearSql =
-    y >= new Date().getFullYear()
-      ? ''
-      : `AND Createddate IS NOT NULL AND YEAR(Createddate) = @year`;
+  const yearSql = `AND Createddate IS NOT NULL AND YEAR(Createddate) = @year`;
   const searchSql = search
     ? `AND (
         BarCode LIKE @search OR RollNo LIKE @search OR [PAPER CODE] LIKE @search

@@ -1,6 +1,16 @@
 import { DecimalPipe } from '@angular/common';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  ElementRef,
+  HostListener,
+  inject,
+  OnInit,
+  signal,
+  viewChild
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { environment } from '../../../../environments/environment';
@@ -85,8 +95,21 @@ interface FiltersResponse {
 })
 export class ExamRemunerationComponent implements OnInit {
   private readonly http = inject(HttpClient);
+  private readonly host = inject(ElementRef<HTMLElement>);
+  private readonly subjectInput = viewChild<ElementRef<HTMLInputElement>>('subjectInput');
 
   protected readonly subjects = signal<string[]>([]);
+  protected readonly subjectQuery = signal('');
+  protected readonly subjectOpen = signal(false);
+  protected readonly subjectHighlight = signal(-1);
+  protected readonly filteredSubjects = computed(() => {
+    const q = this.subjectQuery().trim().toLowerCase();
+    const list = this.subjects();
+    const selected = (this.filters.subject || '').trim().toLowerCase();
+    // Re-open with a selected subject → show full list until user types a new search.
+    if (!q || q === selected) return list;
+    return list.filter((s) => s.toLowerCase().includes(q));
+  });
   protected readonly natures = signal<string[]>([]);
   protected readonly rows = signal<RemunerationRow[]>([]);
   protected readonly kpis = signal<RemKpis>({
@@ -136,11 +159,8 @@ export class ExamRemunerationComponent implements OnInit {
     return list.filter((r) => rowMatches(r, q));
   });
 
-  protected readonly displayKpis = computed(() => {
-    const q = this.searchQuery().trim();
-    if (!q) return this.kpis();
-    return buildKpis(this.filteredRows());
-  });
+  /** Cards always match visible table rows (status + filters + search). */
+  protected readonly displayKpis = computed(() => buildKpis(this.filteredRows()));
 
   /** Footer totals for all filtered rows (not just current page). */
   protected readonly tableTotals = computed(() => {
@@ -223,11 +243,97 @@ export class ExamRemunerationComponent implements OnInit {
 
   protected reset(): void {
     this.filters = { subject: '', nature: '', evlCode: '' };
+    this.subjectQuery.set('');
+    this.subjectOpen.set(false);
+    this.subjectHighlight.set(-1);
     this.searchQuery.set('');
     this.status.set('P');
     this.page.set(1);
     this.pageSize.set(25);
     this.loadReport();
+  }
+
+  @HostListener('document:click', ['$event'])
+  protected onDocumentClick(event: MouseEvent): void {
+    const target = event.target as Node | null;
+    if (!target || !this.host.nativeElement.contains(target)) {
+      this.closeSubjectDropdown(true);
+      return;
+    }
+    const combo = this.host.nativeElement.querySelector('.combo');
+    if (combo && !combo.contains(target)) {
+      this.closeSubjectDropdown(true);
+    }
+  }
+
+  protected openSubjectDropdown(): void {
+    this.subjectOpen.set(true);
+    this.subjectHighlight.set(-1);
+    // Keep selected label in the input, but list shows all subjects (see filteredSubjects).
+    if (this.filters.subject) {
+      this.subjectQuery.set(this.filters.subject);
+    }
+  }
+
+  protected onSubjectQueryInput(value: string): void {
+    this.subjectQuery.set(value);
+    if (value.trim().toLowerCase() !== (this.filters.subject || '').trim().toLowerCase()) {
+      this.filters.subject = '';
+    }
+    this.subjectOpen.set(true);
+    this.subjectHighlight.set(0);
+  }
+
+  protected selectSubject(subject: string): void {
+    this.filters.subject = subject;
+    this.subjectQuery.set(subject);
+    this.subjectOpen.set(false);
+    this.subjectHighlight.set(-1);
+    this.search();
+  }
+
+  protected clearSubject(): void {
+    this.filters.subject = '';
+    this.subjectQuery.set('');
+    this.subjectHighlight.set(-1);
+    this.subjectOpen.set(false);
+    this.search();
+  }
+
+  protected onSubjectKeydown(event: KeyboardEvent): void {
+    const list = this.filteredSubjects();
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      this.subjectOpen.set(true);
+      const next = Math.min(this.subjectHighlight() + 1, list.length - 1);
+      this.subjectHighlight.set(next < 0 ? 0 : next);
+      return;
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      this.subjectHighlight.set(Math.max(this.subjectHighlight() - 1, 0));
+      return;
+    }
+    if (event.key === 'Enter') {
+      const idx = this.subjectHighlight();
+      if (this.subjectOpen() && idx >= 0 && idx < list.length) {
+        event.preventDefault();
+        this.selectSubject(list[idx]);
+      }
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      this.closeSubjectDropdown(true);
+    }
+  }
+
+  private closeSubjectDropdown(syncQuery: boolean): void {
+    this.subjectOpen.set(false);
+    this.subjectHighlight.set(-1);
+    if (syncQuery) {
+      this.subjectQuery.set(this.filters.subject || '');
+    }
   }
 
   protected onSearchChange(value: string): void {

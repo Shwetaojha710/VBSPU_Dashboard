@@ -1,4 +1,10 @@
 const { getPool3, sql } = require('../config/db');
+const {
+  exactSubject,
+  subjectMatches,
+  loadPortalSubjectNatureFilters,
+  loadEvaluatorSubjectMap,
+} = require('./remuneration-filters');
 
 /**
  * Remuneration Summary (PU_2027) — approved remuneration records.
@@ -35,26 +41,10 @@ const displayDate = (value) => {
 
 const getFilters = async () => {
   const pool = await getPool3();
-  const [subjects, natures] = await Promise.all([
-    pool.request().query(`
-      SELECT DISTINCT LTRIM(RTRIM(Subject)) AS subject
-      FROM dbo.PU_Evaluators_Final WITH (NOLOCK)
-      WHERE NULLIF(LTRIM(RTRIM(Subject)), '') IS NOT NULL
-        AND LTRIM(RTRIM(Subject)) <> '-'
-      ORDER BY subject
-    `),
-    pool.request().query(`
-      SELECT DISTINCT LTRIM(RTRIM(NatureCollege)) AS nature
-      FROM dbo.PU_Evaluators_Final WITH (NOLOCK)
-      WHERE NULLIF(LTRIM(RTRIM(NatureCollege)), '') IS NOT NULL
-        AND LEN(LTRIM(RTRIM(NatureCollege))) <= 80
-      ORDER BY nature
-    `),
-  ]);
-
+  const { subjects, natures } = await loadPortalSubjectNatureFilters(pool, { cleanNature: clean });
   return {
-    subjects: (subjects.recordset || []).map((r) => clean(r.subject)).filter(Boolean),
-    natures: (natures.recordset || []).map((r) => clean(r.nature)).filter(Boolean),
+    subjects,
+    natures,
     database: 'PU_2027',
   };
 };
@@ -81,7 +71,7 @@ const loadReportMap = async (pool, { examinerCode, subject, nature }) => {
       examinerName: clean(r.tname),
       examinerCollege: clean(r.ExaminerCollege),
       natureOfAppointment: clean(r.NatureCollege),
-      subject: clean(r.Subject),
+      subject: exactSubject(r.Subject),
       bankAccNo: clean(r.BankAcno)?.replace(/^[`']+/, '') || null,
       ifsc: clean(r.IFSC),
       totalCopiesUg: num(r.TotalCopiesUG),
@@ -131,7 +121,7 @@ const loadPaymentList = async (pool, { fromDate, toDate, evaluatorCode }) => {
   return (result.recordset || []).map((r) => ({
     evlCode: clean(r.EvaluatorCode),
     examinerName: clean(r.ExaminerName),
-    subject: clean(r.Subject),
+    subject: exactSubject(r.Subject),
     college: clean(r.College),
     panNo: clean(r.PanNo),
     bankName: clean(r.BankName),
@@ -153,7 +143,7 @@ const loadPaymentList = async (pool, { fromDate, toDate, evaluatorCode }) => {
 };
 
 const matchesText = (row, subject, nature) => {
-  if (subject && String(row.subject || '').toLowerCase() !== subject.toLowerCase()) return false;
+  if (subject && !subjectMatches(row.subject, subject)) return false;
   if (nature) {
     const rowNature = String(row.natureOfAppointment || row.nature || '').toLowerCase();
     if (rowNature !== nature.toLowerCase()) return false;
@@ -173,7 +163,9 @@ const buildSummary = (rows) => ({
  */
 const getReport = async (filters = {}) => {
   const view = String(filters.view || 'summary').toLowerCase();
-  const subject = clean(filters.subject);
+  // Portal posts exact #SubjectId option value (do not trim — leading spaces are significant).
+  const subject =
+    filters.subject == null || filters.subject === '' ? null : String(filters.subject);
   const nature = clean(filters.nature);
   const examinerCode = clean(filters.examinerCode || filters.evlCode);
   const fromDate = formatDate(filters.approvedFrom || filters.fromDate);
@@ -183,20 +175,24 @@ const getReport = async (filters = {}) => {
 
   if (view === 'bank-payment' || view === 'summary') {
     let rows = await loadPaymentList(pool, { fromDate, toDate, evaluatorCode: examinerCode });
-    if (subject) {
-      rows = rows.filter((r) => String(r.subject || '').toLowerCase() === subject.toLowerCase());
-    }
 
     // Payment list lacks Nature / Remuneration Total — enrich from GetExaminerRenumerationReport
     // so the summary table matches the portal PDF columns.
+    // Subject column = exact PU_Evaluators_Final.subject (same as Subject dropdown list).
     const reportMap = await loadReportMap(pool, { examinerCode, subject: null, nature: null });
+    const subjectMap = await loadEvaluatorSubjectMap(
+      pool,
+      rows.map((r) => r.evlCode)
+    );
     rows = rows.map((r) => {
-      const extra = reportMap.get(String(r.evlCode || '').toUpperCase());
+      const code = String(r.evlCode || '').toUpperCase();
+      const extra = reportMap.get(code);
       const remUg = extra?.remunerationUg || 0;
       const remPg = extra?.remunerationPg || 0;
       const remTotal = remUg + remPg || Math.max(0, num(r.grossAmount) - num(r.da) - num(r.ta) + num(r.twf));
       return {
         ...r,
+        subject: subjectMap.get(code) || extra?.subject || r.subject || null,
         natureOfAppointment: extra?.natureOfAppointment || r.natureOfAppointment || null,
         bankAccNo: r.bankAccNo || extra?.bankAccNo || null,
         ifsc: r.ifsc || extra?.ifsc || null,
@@ -208,6 +204,10 @@ const getReport = async (filters = {}) => {
         totalCopiesPg: extra?.totalCopiesPg || 0,
       };
     });
+
+    if (subject) {
+      rows = rows.filter((r) => subjectMatches(r.subject, subject));
+    }
 
     if (nature) {
       rows = rows.filter((r) => matchesText(r, null, nature));
@@ -229,6 +229,11 @@ const getReport = async (filters = {}) => {
     loadApprovalRows(pool),
   ]);
 
+  const subjectMap = await loadEvaluatorSubjectMap(
+    pool,
+    approvals.map((a) => a.evaluatorCode)
+  );
+
   let rows = [];
   for (const a of approvals) {
     if (!a.evaluatorCode) continue;
@@ -245,7 +250,8 @@ const getReport = async (filters = {}) => {
       }
     }
 
-    const rep = reportMap.get(a.evaluatorCode.toUpperCase());
+    const codeKey = a.evaluatorCode.toUpperCase();
+    const rep = reportMap.get(codeKey);
     if ((subject || nature || examinerCode) && !rep) {
       // SP already filtered; skip approvals without matching report row
       if (subject || nature) continue;
@@ -263,7 +269,7 @@ const getReport = async (filters = {}) => {
     rows.push({
       evlCode: a.evaluatorCode,
       examinerName: rep?.examinerName || null,
-      subject: rep?.subject || null,
+      subject: subjectMap.get(codeKey) || exactSubject(rep?.subject) || null,
       college: rep?.examinerCollege || null,
       natureOfAppointment: rep?.natureOfAppointment || null,
       bankAccNo: rep?.bankAccNo || null,

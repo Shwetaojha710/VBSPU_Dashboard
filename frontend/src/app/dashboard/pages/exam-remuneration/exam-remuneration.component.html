@@ -4,7 +4,10 @@
   <div class="page__header">
     <div>
       <h1 class="page__title">Examiner Remuneration Report</h1>
-      <p class="page__subtitle">{{ displayKpis().examiners | number }} examiners · read-only (portal select)</p>
+      <p class="page__subtitle">
+        {{ displayKpis().examiners | number }} examiners · UG
+        {{ displayKpis().copiesUg | number }} / PG {{ displayKpis().copiesPg | number }} copies · read-only
+      </p>
     </div>
     <button type="button" class="btn btn--excel" (click)="exportExcel()" [disabled]="!filteredRows().length">
       Export to Excel
@@ -51,18 +54,69 @@
   </div>
 
   <form class="filters" (ngSubmit)="search()">
-    <label class="field field--wide">
+    <div class="field field--subject field--combo">
       <span>Subject</span>
-      <select name="subject" [(ngModel)]="filters.subject" [disabled]="loadingFilters()">
-        <option value="">-- All Subjects --</option>
-        @for (s of subjects(); track s) {
-          <option [value]="s">{{ s }}</option>
+      <div class="combo" [class.combo--open]="subjectOpen()">
+        <input
+          #subjectInput
+          type="text"
+          name="subjectQuery"
+          role="combobox"
+          aria-autocomplete="list"
+          [attr.aria-expanded]="subjectOpen()"
+          aria-controls="rem-subject-listbox"
+          [attr.aria-activedescendant]="subjectHighlight() >= 0 ? 'rem-subject-opt-' + subjectHighlight() : null"
+          [ngModel]="subjectQuery()"
+          (ngModelChange)="onSubjectQueryInput($event)"
+          (focus)="openSubjectDropdown()"
+          (keydown)="onSubjectKeydown($event)"
+          [disabled]="loadingFilters()"
+          [title]="filters.subject || ''"
+          placeholder="-- All Subjects --"
+          autocomplete="off"
+        />
+        @if (subjectQuery()) {
+          <button type="button" class="combo__clear" (click)="clearSubject()" aria-label="Clear subject">×</button>
         }
-      </select>
-    </label>
+        <span class="combo__caret" aria-hidden="true"></span>
+        @if (subjectOpen()) {
+          <ul id="rem-subject-listbox" class="combo__list" role="listbox">
+            <li
+              class="combo__option combo__option--muted"
+              role="option"
+              [class.combo__option--active]="subjectHighlight() === -1 && !filters.subject"
+              (mousedown)="selectSubject('')"
+            >
+              -- All Subjects --
+            </li>
+            @for (s of filteredSubjects(); track s; let i = $index) {
+              <li
+                [id]="'rem-subject-opt-' + i"
+                class="combo__option"
+                role="option"
+                [attr.aria-selected]="filters.subject === s"
+                [class.combo__option--active]="subjectHighlight() === i"
+                [title]="s"
+                (mousedown)="selectSubject(s)"
+              >
+                {{ s }}
+              </li>
+            } @empty {
+              <li class="combo__option combo__option--muted">No subjects found</li>
+            }
+          </ul>
+        }
+      </div>
+      <input type="hidden" name="subject" [(ngModel)]="filters.subject" />
+    </div>
     <label class="field">
       <span>Nature of Appointment</span>
-      <select name="nature" [(ngModel)]="filters.nature" [disabled]="loadingFilters()">
+      <select
+        name="nature"
+        [(ngModel)]="filters.nature"
+        (ngModelChange)="search()"
+        [disabled]="loadingFilters()"
+      >
         <option value="">-- All --</option>
         @for (n of natures(); track n) {
           <option [value]="n">{{ n }}</option>

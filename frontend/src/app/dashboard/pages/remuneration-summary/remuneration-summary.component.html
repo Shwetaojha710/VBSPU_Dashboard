@@ -54,19 +54,70 @@
   </div>
 
   <form class="filters" (ngSubmit)="search()">
-    <label class="field field--wide">
+    <div class="field field--subject field--combo">
       <span>Subject</span>
-      <select name="subject" [(ngModel)]="filters.subject" [disabled]="loadingFilters()">
-        <option value="">-- All Subjects --</option>
-        @for (s of subjects(); track s) {
-          <option [value]="s">{{ s }}</option>
+      <div class="combo" [class.combo--open]="subjectOpen()">
+        <input
+          #subjectInput
+          type="text"
+          name="subjectQuery"
+          role="combobox"
+          aria-autocomplete="list"
+          [attr.aria-expanded]="subjectOpen()"
+          aria-controls="sum-subject-listbox"
+          [attr.aria-activedescendant]="subjectHighlight() >= 0 ? 'sum-subject-opt-' + subjectHighlight() : null"
+          [ngModel]="subjectQuery()"
+          (ngModelChange)="onSubjectQueryInput($event)"
+          (focus)="openSubjectDropdown()"
+          (keydown)="onSubjectKeydown($event)"
+          [disabled]="loadingFilters()"
+          [title]="filters.subject || ''"
+          placeholder="-- All Subjects --"
+          autocomplete="off"
+        />
+        @if (subjectQuery()) {
+          <button type="button" class="combo__clear" (click)="clearSubject()" aria-label="Clear subject">×</button>
         }
-      </select>
-    </label>
+        <span class="combo__caret" aria-hidden="true"></span>
+        @if (subjectOpen()) {
+          <ul id="sum-subject-listbox" class="combo__list" role="listbox">
+            <li
+              class="combo__option combo__option--muted"
+              role="option"
+              [class.combo__option--active]="subjectHighlight() === -1 && !filters.subject"
+              (mousedown)="selectSubject('')"
+            >
+              -- All Subjects --
+            </li>
+            @for (s of filteredSubjects(); track s; let i = $index) {
+              <li
+                [id]="'sum-subject-opt-' + i"
+                class="combo__option"
+                role="option"
+                [attr.aria-selected]="filters.subject === s"
+                [class.combo__option--active]="subjectHighlight() === i"
+                [title]="s"
+                (mousedown)="selectSubject(s)"
+              >
+                {{ s }}
+              </li>
+            } @empty {
+              <li class="combo__option combo__option--muted">No subjects found</li>
+            }
+          </ul>
+        }
+      </div>
+      <input type="hidden" name="subject" [(ngModel)]="filters.subject" />
+    </div>
 
     <label class="field">
       <span>Nature of Appointment</span>
-      <select name="nature" [(ngModel)]="filters.nature" [disabled]="loadingFilters()">
+      <select
+        name="nature"
+        [(ngModel)]="filters.nature"
+        (ngModelChange)="search()"
+        [disabled]="loadingFilters()"
+      >
         <option value="">-- All --</option>
         @for (n of natures(); track n) {
           <option [value]="n">{{ n }}</option>
@@ -87,12 +138,22 @@
 
     <label class="field">
       <span>Approved From</span>
-      <input type="date" name="approvedFrom" [(ngModel)]="filters.approvedFrom" />
+      <input
+        type="date"
+        name="approvedFrom"
+        [(ngModel)]="filters.approvedFrom"
+        (ngModelChange)="search()"
+      />
     </label>
 
     <label class="field">
       <span>Approved To</span>
-      <input type="date" name="approvedTo" [(ngModel)]="filters.approvedTo" />
+      <input
+        type="date"
+        name="approvedTo"
+        [(ngModel)]="filters.approvedTo"
+        (ngModelChange)="search()"
+      />
     </label>
 
     <label class="field field--search">
@@ -109,16 +170,20 @@
     </label>
 
     <div class="filters__actions">
-      <button type="submit" class="btn btn--search" [disabled]="loading() || loadingFilters()">Search</button>
-      <button type="button" class="btn btn--reset" (click)="reset()" [disabled]="loading()" title="Reset">
-        Reset
-      </button>
-      <button type="button" class="btn btn--excel" (click)="exportExcel()" [disabled]="!filteredRows().length">
-        Export To Excel
-      </button>
-      <button type="button" class="btn btn--pdf" (click)="downloadPdf()" [disabled]="!filteredRows().length">
-        Download PDF
-      </button>
+      <div class="filters__actions-left">
+        <button type="submit" class="btn btn--search" [disabled]="loading() || loadingFilters()">Search</button>
+        <button type="button" class="btn btn--reset" (click)="reset()" [disabled]="loading()" title="Reset">
+          Reset
+        </button>
+      </div>
+      <div class="filters__actions-right">
+        <button type="button" class="btn btn--excel" (click)="exportExcel()" [disabled]="!filteredRows().length">
+          Export To Excel
+        </button>
+        <button type="button" class="btn btn--pdf" (click)="downloadPdf()" [disabled]="!filteredRows().length">
+          Download PDF
+        </button>
+      </div>
     </div>
   </form>
 

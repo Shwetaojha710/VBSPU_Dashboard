@@ -1,4 +1,10 @@
 const { getPool3, sql } = require('../config/db');
+const {
+  exactSubject,
+  subjectMatches,
+  loadPortalSubjectNatureFilters,
+  loadEvaluatorSubjectMap,
+} = require('./remuneration-filters');
 
 /**
  * Examiner Remuneration Report — portal mirror (read-only SELECT).
@@ -34,32 +40,9 @@ const normalizeStatus = (approvalStatus) => {
   return 'P';
 };
 
-const loadSubjectNatureFilters = async (pool) => {
-  const [subjects, natures] = await Promise.all([
-    pool.request().query(`
-      SELECT DISTINCT LTRIM(RTRIM(Subject)) AS subject
-      FROM dbo.PU_Evaluators_Final WITH (NOLOCK)
-      WHERE NULLIF(LTRIM(RTRIM(Subject)), '') IS NOT NULL
-        AND LTRIM(RTRIM(Subject)) <> '-'
-      ORDER BY subject
-    `),
-    pool.request().query(`
-      SELECT DISTINCT LTRIM(RTRIM(NatureCollege)) AS nature
-      FROM dbo.PU_Evaluators_Final WITH (NOLOCK)
-      WHERE NULLIF(LTRIM(RTRIM(NatureCollege)), '') IS NOT NULL
-        AND LEN(LTRIM(RTRIM(NatureCollege))) <= 80
-      ORDER BY nature
-    `),
-  ]);
-  return {
-    subjects: (subjects.recordset || []).map((r) => clean(r.subject)).filter(Boolean),
-    natures: (natures.recordset || []).map((r) => clean(r.nature)).filter(Boolean),
-  };
-};
-
 const getFilters = async () => {
   const pool = await getPool3();
-  const { subjects, natures } = await loadSubjectNatureFilters(pool);
+  const { subjects, natures } = await loadPortalSubjectNatureFilters(pool, { cleanNature: clean });
   return {
     subjects,
     natures,
@@ -195,7 +178,7 @@ const computeRow = (raw, approval, daDays, taKm) => {
     examinerName: clean(raw.tname),
     examinerCollege: clean(raw.ExaminerCollege),
     natureOfAppointment: nature,
-    subject: clean(raw.Subject),
+    subject: exactSubject(raw.Subject),
     bankAccNo: clean(raw.BankAcno)?.replace(/^[`']+/, '') || null,
     ifsc: clean(raw.IFSC),
     totalCopiesUg: copiesUg,
@@ -253,23 +236,37 @@ const buildKpis = (rows) => {
 
 const getReport = async (filters = {}) => {
   const examinerCode = String(filters.examinerCode || filters.evlCode || '').trim();
-  const subject = String(filters.subject || '').trim();
+  // Portal posts exact #SubjectId option value (do not trim — leading spaces are significant).
+  const subject = filters.subject == null || filters.subject === '' ? '' : String(filters.subject);
   const nature = String(filters.nature || filters.natureOfAppointment || '').trim();
   const statusFilter = String(filters.status || 'P').trim().toUpperCase() || 'P';
 
   const pool = await getPool3();
+  // Subject filter is case/space-insensitive (unique dropdown labels) — apply in JS after SP.
   const [raw, approvalMap, daDaysMap, taKmMap] = await Promise.all([
-    executeReportSp(pool, { examinerCode, subject, nature }),
+    executeReportSp(pool, { examinerCode, subject: '', nature }),
     loadApprovalMap(pool),
     loadDaDaysMap(pool),
     loadTaKmMap(pool),
   ]);
 
-  const allRows = raw.map((r) => {
+  const subjectMap = await loadEvaluatorSubjectMap(
+    pool,
+    (raw || []).map((r) => r.EVL_Code)
+  );
+
+  let allRows = raw.map((r) => {
     const code = clean(r.EVL_Code);
     const key = (code || '').toUpperCase();
-    return computeRow(r, approvalMap.get(key) || null, daDaysMap.get(key) || 0, taKmMap.get(key) || 0);
+    const row = computeRow(r, approvalMap.get(key) || null, daDaysMap.get(key) || 0, taKmMap.get(key) || 0);
+    // Subject column = exact PU_Evaluators_Final.subject
+    if (key && subjectMap.has(key)) row.subject = subjectMap.get(key);
+    return row;
   });
+
+  if (subject) {
+    allRows = allRows.filter((r) => subjectMatches(r.subject, subject));
+  }
 
   const counts = { P: 0, C: 0, S: 0, A: 0, ALL: allRows.length };
   for (const r of allRows) {
@@ -281,7 +278,7 @@ const getReport = async (filters = {}) => {
       ? allRows
       : allRows.filter((r) => r.status === statusFilter);
 
-  // KPIs for the active status tab (portal cards follow Status=)
+  // KPIs follow current status + subject/nature/evl filters (fully dynamic).
   const kpis = buildKpis(rows);
 
   return {
@@ -356,7 +353,7 @@ const getBillDetails = async (examinerCode) => {
       designation: clean(p.Designation),
       address: clean(p.Address),
       college: clean(p.College) || reportRow?.examinerCollege,
-      subject: clean(p.Subject) || reportRow?.subject,
+      subject: exactSubject(p.Subject) || reportRow?.subject,
       natureOfAppointment: reportRow?.natureOfAppointment || null,
       panNo: clean(p.PanNo),
       mobileNo: clean(p.MobileNo),
