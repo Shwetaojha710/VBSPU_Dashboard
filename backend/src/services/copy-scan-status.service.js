@@ -53,12 +53,11 @@ const poolForYear = (year) => getPool2ForDatabase(databaseForYear(year));
 /** Max rows for "All" page size — avoids dumping millions of flap/OMR rows. */
 const PAGE_SIZE_ALL = 10000;
 
-const lotFromSql = (level) =>
-  level === 'all'
-    ? `FROM dbo.LOT L WITH (NOLOCK)`
-    : `FROM dbo.LOT L WITH (NOLOCK)
-    INNER JOIN dbo.Course C WITH (NOLOCK)
-      ON C.Course = L.COURSE AND ISNULL(C.IsDeleted, 0) = 0`;
+/** Copies in an allotted lot = STUDENT_MARKS rows (portal rule), not Lot_Allotment.NoOfCopies. */
+const lotCopiesApply = `
+    OUTER APPLY (
+      SELECT COUNT(*) AS Copies FROM dbo.STUDENT_MARKS SM WITH (NOLOCK) WHERE SM.LOT_NO = A.Lot_No
+    ) SC`;
 
 const getFilters = async () => {
   const years = yearList();
@@ -82,16 +81,20 @@ const loadPipeline = async ({ year, level }) => {
   const levelKey = resolveLevel(level);
   const pool = await poolForYear(y);
 
+  // Same rules as portal Lot Detail Report tiles (Proc_LotDetailReport @Action = 5):
+  // copies = STUDENT_MARKS rows in the lot, received = DateReceived set.
   const lotReq = pool.request();
   const lotSql = `
     SELECT
-      ISNULL(SUM(TRY_CAST(L.NO_OF_COPIES AS int)), 0) AS totalCopies,
-      ISNULL(SUM(CASE
-        WHEN NULLIF(LTRIM(RTRIM(L.LOT_BARCODE)), '') IS NOT NULL
-        THEN TRY_CAST(L.NO_OF_COPIES AS int) ELSE 0 END), 0) AS barcodeCoded,
-      COUNT(*) AS lotCount
-    ${lotFromSql(levelKey)}
-    WHERE 1 = 1
+      COUNT(*) AS barcodeCoded,
+      COUNT(DISTINCT T.LOT_NO) AS lotCount,
+      SUM(CASE WHEN T.IsReturn = 1 THEN 1 ELSE 0 END) AS returnedCopies,
+      COUNT(DISTINCT CASE WHEN T.IsReturn = 1 THEN T.LOT_NO END) AS returnedLots
+    FROM dbo.STUDENT_MARKS T WITH (NOLOCK)
+    INNER JOIN dbo.LOT L WITH (NOLOCK) ON L.LOT_NO = T.LOT_NO
+    ${levelKey === 'all' ? '' : `INNER JOIN dbo.Course C WITH (NOLOCK)
+      ON C.Course = L.COURSE AND ISNULL(C.IsDeleted, 0) = 0`}
+    WHERE T.LOT_NO IS NOT NULL
       ${courseTypeFilter('C', levelKey)}
   `;
 
@@ -106,12 +109,15 @@ const loadPipeline = async ({ year, level }) => {
       ON C.Course = L.COURSE AND ISNULL(C.IsDeleted, 0) = 0`;
   const allotSql = `
     SELECT
-      ISNULL(SUM(TRY_CAST(A.NoOfCopies AS int)), 0) AS allotted,
-      ISNULL(SUM(CASE
-        WHEN A.isReceived = 1 OR A.DateReceived IS NOT NULL
-        THEN TRY_CAST(A.NoOfCopies AS int) ELSE 0 END), 0) AS receivedAfterEval,
+      ISNULL(SUM(SC.Copies), 0) AS allotted,
+      ISNULL(SUM(CASE WHEN A.DateReceived IS NOT NULL THEN SC.Copies ELSE 0 END), 0) AS receivedAfterEval,
+      COUNT(DISTINCT A.Lot_No) AS allottedLots,
+      COUNT(DISTINCT CASE WHEN A.DateReceived IS NOT NULL THEN A.Lot_No END) AS receivedLots,
+      COUNT(DISTINCT CASE WHEN A.DateReceived IS NULL THEN A.Lot_No END) AS notReceivedLots,
+      ISNULL(SUM(CASE WHEN A.DateReceived IS NULL THEN SC.Copies ELSE 0 END), 0) AS notReceivedCopies,
       COUNT(*) AS allotRows
     ${allotFrom}
+    ${lotCopiesApply}
     WHERE 1 = 1
       ${courseTypeFilter('C', levelKey)}
   `;
@@ -220,11 +226,17 @@ const loadPipeline = async ({ year, level }) => {
     meta: {
       lotCount: num(lot.lotCount),
       allotRows: num(allot.allotRows),
+      allottedLots: num(allot.allottedLots),
+      receivedLots: num(allot.receivedLots),
+      notReceivedLots: num(allot.notReceivedLots),
+      notReceivedCopies: num(allot.notReceivedCopies),
+      returnedCopies: num(lot.returnedCopies),
+      returnedLots: num(lot.returnedLots),
       awardDistinctCopies: num(award.awardRows),
       database: databaseForYear(y),
       readOnly: true,
       source: {
-        barcode: 'dbo.LOT',
+        barcode: 'dbo.STUDENT_MARKS + dbo.LOT',
         allottedReceived: 'dbo.Lot_Allotment',
         flap: 'dbo.tbl_CopyFlap',
         omr: omrFromSheet > 0 ? 'dbo.OMR_SHEET_New' : 'dbo.AWARD_SHEET_NEw.M_OMR',
@@ -312,16 +324,31 @@ const getBarcodeStageDetails = async ({ year, level, page, pageSize, search }) =
       )`
     : '';
   const where = `
-    WHERE NULLIF(LTRIM(RTRIM(L.LOT_BARCODE)), '') IS NOT NULL
+    WHERE 1 = 1
       ${courseTypeFilter('C', level)}
       ${searchSql}
   `;
+  // Lots that hold STUDENT_MARKS copies; copies per lot = row count (portal Lot Detail Report).
+  const lotCopiesCte = `
+    ;WITH SMC AS (
+      SELECT LOT_NO, COUNT(*) AS Copies
+      FROM dbo.STUDENT_MARKS WITH (NOLOCK)
+      WHERE LOT_NO IS NOT NULL
+      GROUP BY LOT_NO
+    )`;
+  const from = `
+    FROM SMC
+    INNER JOIN dbo.LOT L WITH (NOLOCK) ON L.LOT_NO = SMC.LOT_NO
+    ${level === 'all' ? '' : `INNER JOIN dbo.Course C WITH (NOLOCK)
+      ON C.Course = L.COURSE AND ISNULL(C.IsDeleted, 0) = 0`}`;
 
   const countReq = pool.request();
   const listReq = pool
     .request()
     .input('offset', sql.Int, offset)
     .input('pageSize', sql.Int, pageSize);
+  countReq.timeout = 120000;
+  listReq.timeout = 120000;
   if (search) {
     countReq.input('search', sql.NVarChar(80), `%${search}%`);
     listReq.input('search', sql.NVarChar(80), `%${search}%`);
@@ -329,12 +356,14 @@ const getBarcodeStageDetails = async ({ year, level, page, pageSize, search }) =
 
   const [countResult, listResult] = await Promise.all([
     countReq.query(`
-      SELECT COUNT(*) AS totalRows,
-             ISNULL(SUM(TRY_CAST(L.NO_OF_COPIES AS int)), 0) AS totalCopies
-      ${lotFromSql(level)}
+      ${lotCopiesCte}
+      SELECT COUNT(DISTINCT L.LOT_NO) AS totalRows,
+             ISNULL(SUM(SMC.Copies), 0) AS totalCopies
+      ${from}
       ${where}
     `),
     listReq.query(`
+      ${lotCopiesCte}
       SELECT
         L.LOT_NO AS lotNo,
         L.LOT_BARCODE AS lotBarcode,
@@ -343,10 +372,10 @@ const getBarcodeStageDetails = async ({ year, level, page, pageSize, search }) =
         L.PAPER_CODE AS paperCode,
         L.PAPER_NAME AS paperName,
         L.CENTER_CODE AS centerCode,
-        TRY_CAST(L.NO_OF_COPIES AS int) AS copies
-      ${lotFromSql(level)}
+        SMC.Copies AS copies
+      ${from}
       ${where}
-      ORDER BY TRY_CAST(L.NO_OF_COPIES AS int) DESC, L.LOT_NO
+      ORDER BY SMC.Copies DESC, L.LOT_NO
       OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY
     `),
   ]);
@@ -384,11 +413,13 @@ const getAllotmentStageDetails = async ({ year, level, stage, page, pageSize, se
     level === 'all'
       ? `FROM dbo.Lot_Allotment A WITH (NOLOCK)
     LEFT JOIN dbo.LOT L WITH (NOLOCK) ON L.LOT_NO = A.Lot_No
+    ${lotCopiesApply}
     ${teacherApply}`
       : `FROM dbo.Lot_Allotment A WITH (NOLOCK)
     INNER JOIN dbo.LOT L WITH (NOLOCK) ON L.LOT_NO = A.Lot_No
     INNER JOIN dbo.Course C WITH (NOLOCK)
       ON C.Course = L.COURSE AND ISNULL(C.IsDeleted, 0) = 0
+    ${lotCopiesApply}
     ${teacherApply}`;
   const teacherNameExpr = `COALESCE(
       NULLIF(LTRIM(RTRIM(A.ExaminerName)), ''),
@@ -405,7 +436,7 @@ const getAllotmentStageDetails = async ({ year, level, stage, page, pageSize, se
     : '';
   const where = `
     WHERE 1 = 1
-      ${receivedOnly ? 'AND (A.isReceived = 1 OR A.DateReceived IS NOT NULL)' : ''}
+      ${receivedOnly ? 'AND A.DateReceived IS NOT NULL' : ''}
       ${courseTypeFilter('C', level)}
       ${searchSql}
   `;
@@ -423,7 +454,7 @@ const getAllotmentStageDetails = async ({ year, level, stage, page, pageSize, se
   const [countResult, listResult] = await Promise.all([
     countReq.query(`
       SELECT COUNT(*) AS totalRows,
-             ISNULL(SUM(TRY_CAST(A.NoOfCopies AS int)), 0) AS totalCopies
+             ISNULL(SUM(SC.Copies), 0) AS totalCopies
       ${allotFrom}
       ${where}
     `),
@@ -436,7 +467,7 @@ const getAllotmentStageDetails = async ({ year, level, stage, page, pageSize, se
         L.PAPER_CODE AS paperCode,
         L.PAPER_NAME AS paperName,
         L.CENTER_CODE AS centerCode,
-        TRY_CAST(A.NoOfCopies AS int) AS copies,
+        SC.Copies AS copies,
         A.ExaminerCode AS evaluatorCode,
         ${teacherNameExpr} AS evaluatorName,
         A.DateCreated AS dateAllot,
