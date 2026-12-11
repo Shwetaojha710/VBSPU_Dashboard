@@ -137,6 +137,8 @@
   border-radius: 10px;
   background: #fff;
   overflow: hidden;
+  // Masks the strip between the header and the pinned tabs so scrolled content doesn't show through.
+  box-shadow: 0 calc(-1 * var(--content-padding-top)) 0 2px var(--color-page);
 }
 
 .tab {

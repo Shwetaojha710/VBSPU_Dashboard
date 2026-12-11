@@ -8,6 +8,13 @@ export interface EChartClick {
   value: unknown;
 }
 
+/** Cards clip overflow, so tooltips must stay inside the chart box or they get cut off at the card edge. */
+function withConfinedTooltip(opts: EChartsOption): EChartsOption {
+  const tooltip = opts.tooltip;
+  if (!tooltip || Array.isArray(tooltip)) return opts;
+  return { ...opts, tooltip: { confine: true, ...tooltip } };
+}
+
 /** Renders an Apache ECharts chart; echarts is loaded lazily so it stays out of the main bundle. */
 @Directive({ selector: '[appEchart]' })
 export class EchartDirective implements OnDestroy {
@@ -25,14 +32,14 @@ export class EchartDirective implements OnDestroy {
       this.chart.on('click', (p) =>
         this.chartClick.emit({ name: p.name, seriesName: p.seriesName, dataIndex: p.dataIndex, value: p.value })
       );
-      this.chart.setOption(this.options(), true);
+      this.chart.setOption(withConfinedTooltip(this.options()), true);
       this.resizeObserver = new ResizeObserver(() => this.chart?.resize());
       this.resizeObserver.observe(this.host.nativeElement);
     });
 
     effect(() => {
       const opts = this.options();
-      this.chart?.setOption(opts, true);
+      this.chart?.setOption(withConfinedTooltip(opts), true);
     });
   }
 
