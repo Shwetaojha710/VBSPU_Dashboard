@@ -27,6 +27,8 @@ type RemStatus = 'P' | 'C' | 'S' | 'A' | 'ALL';
 
 interface RemunerationRow {
   evlCode: string | null;
+  billId?: string | null;
+  lotCount?: number;
   examinerName: string | null;
   examinerCollege: string | null;
   natureOfAppointment: string | null;
@@ -550,6 +552,12 @@ export class ExamRemunerationComponent implements OnInit {
     a.download = `examiner-remuneration-${this.status()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+  }
+
+  /** "350.00 / 70 km x 5" → "70 km x 5" (the amount is already shown above it). */
+  protected labelNote(label: string): string {
+    const i = label.indexOf(' / ');
+    return i >= 0 ? label.slice(i + 3) : label;
   }
 
   protected onYearChange(value: string): void {

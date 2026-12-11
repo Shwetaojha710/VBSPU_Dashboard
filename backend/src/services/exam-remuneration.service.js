@@ -9,8 +9,8 @@ const {
 /**
  * Examiner Remuneration Report — portal mirror (read-only SELECT).
  * Source: http://103.163.166.62/Admin/ExaminerRenumerationReport?Status=P
- * Data: PU_2027 GetExaminerRenumerationReport + tbl_ExaminerRemunerationApproval
- *       + Lot_Allotment DA days + tbl_LotAllotAllowance TA km.
+ * Data: PU_2027 GetExaminerRenumerationReport (examiner details) + Lot_Allotment bills
+ *       + tbl_ExaminerRemunerationApproval + tbl_LotAllotAllowance TA / Local Allowance.
  * No inserts/updates — dashboard only selects and displays.
  */
 
@@ -29,7 +29,7 @@ const round2 = (value) => Math.round((num(value) + Number.EPSILON) * 100) / 100;
 
 const isInternal = (nature) => /INTERNAL/i.test(String(nature || ''));
 const isAidedOrGov = (nature) => /AIDED|GOVERNMENT/i.test(String(nature || ''));
-const isSelfFinance = (nature) => /SELF\s*FINANCE/i.test(String(nature || '').replace(/\s+/g, ' '));
+const isSelfFinance = (nature) => /SELFFINANCE|CONTRACT/i.test(String(nature || '').replace(/\s+/g, ''));
 const daRate = (nature) => (isSelfFinance(nature) ? 540 : 600);
 
 const normalizeStatus = (approvalStatus) => {
@@ -89,125 +89,158 @@ const executeReportSp = async (pool, { examinerCode, subject, nature }) => {
   return result.recordset || [];
 };
 
-const loadApprovalMap = async (pool) => {
-  const result = await pool.request().execute('dbo.Proc_GetExaminerRemunerationApproval');
-  const map = new Map();
-  for (const r of result.recordset || []) {
-    const code = clean(r.EvaluatorCode);
-    if (!code) continue;
-    map.set(code.toUpperCase(), {
-      status: clean(r.Status),
-      remark: clean(r.Remark),
-      voucherNo: clean(r.VoucherNo),
-      da: r.DA != null ? num(r.DA) : null,
-      ta: r.TA != null ? num(r.TA) : null,
-      grossAmount: r.GrossAmount != null ? num(r.GrossAmount) : null,
-      tds: r.TDS != null ? num(r.TDS) : null,
-      twf: r.TWF != null ? num(r.TWF) : null,
-      netAmount: r.NetAmount != null ? num(r.NetAmount) : null,
-      twfWaived: Boolean(r.TWFWaived),
-      twfApplied: Boolean(r.TWFApplied),
-      tdsWaived: Boolean(r.TDSWaived),
-      tdsApplied: Boolean(r.TDSApplied),
-    });
+/**
+ * Every allotted lot of the examiners in scope, with net copies (lot copies − returned scripts),
+ * UG/PG level and the bill it belongs to.
+ */
+const loadLots = async (pool, examinerCode) => {
+  const req = pool.request();
+  let where = "ISNULL(LTRIM(RTRIM(LA.ExaminerCode)), '') <> ''";
+  if (examinerCode) {
+    req.input('ExaminerCode', sql.VarChar(50), examinerCode);
+    where += ' AND LTRIM(RTRIM(LA.ExaminerCode)) = @ExaminerCode';
   }
-  return map;
-};
-
-/** Distinct allot days with NoOfCopies > 30 — same rule as Proc_ExaminerDACalculate @Action=1. */
-const loadDaDaysMap = async (pool) => {
-  const result = await pool.request().query(`
-    SELECT LTRIM(RTRIM(LA.ExaminerCode)) AS ExaminerCode,
-           COUNT(DISTINCT CAST(LA.AllotDate AS DATE)) AS TotalDays
+  const result = await req.query(`
+    ;WITH R AS (
+      SELECT LOT_NO, COUNT(*) AS n FROM dbo.Student_marks WITH (NOLOCK) WHERE IsReturn = 1 GROUP BY LOT_NO
+    )
+    SELECT UPPER(LTRIM(RTRIM(LA.ExaminerCode))) AS code,
+           LTRIM(RTRIM(LA.Lot_No)) AS lotNo,
+           CONVERT(char(10), LA.AllotDate, 23) AS allotDay,
+           ISNULL(LA.NoOfCopies, 0) AS allotCopies,
+           CAST(ISNULL(LA.isReceived, 0) AS int) AS received,
+           CAST(ISNULL(LA.IsBill, 0) AS int) AS billed,
+           LA.BillId AS billId,
+           ISNULL(L.copies, 0) - ISNULL(R.n, 0) AS netCopies,
+           L.courseType
     FROM dbo.Lot_Allotment LA WITH (NOLOCK)
-    WHERE ISNULL(LTRIM(RTRIM(LA.ExaminerCode)), '') <> ''
-      AND LA.AllotDate IS NOT NULL
-      AND ISNULL(LA.NoOfCopies, 0) > 30
-    GROUP BY LTRIM(RTRIM(LA.ExaminerCode))
+    OUTER APPLY (
+      SELECT SUM(CAST(l.NO_OF_COPIES AS int)) AS copies, MAX(c.FK_Coursetype) AS courseType
+      FROM dbo.lot l WITH (NOLOCK)
+      INNER JOIN dbo.Course c WITH (NOLOCK) ON l.course = c.Course
+      WHERE l.LOT_NO = LA.Lot_No
+    ) L
+    LEFT JOIN R ON R.LOT_NO = LA.Lot_No
+    WHERE ${where}
   `);
-  const map = new Map();
-  for (const r of result.recordset || []) {
-    map.set(String(r.ExaminerCode).trim().toUpperCase(), num(r.TotalDays));
-  }
-  return map;
+  return result.recordset || [];
 };
 
-/** Sum of TA distances from tbl_LotAllotAllowance (portal: "{km} km × ₹5"). */
-const loadTaKmMap = async (pool) => {
+/** Saved TA / Local Allowance per lot (tbl_LotAllotAllowance), oldest first. */
+const loadAllowances = async (pool) => {
   const result = await pool.request().query(`
-    SELECT LTRIM(RTRIM(ExaminerCode)) AS ExaminerCode,
-           SUM(CASE WHEN AllowanceType = 'TA' THEN ISNULL(Distance, 0) ELSE 0 END) AS taKm
+    SELECT Id, LTRIM(RTRIM(Lot_No)) AS lotNo, UPPER(LTRIM(RTRIM(ExaminerCode))) AS code,
+           LTRIM(RTRIM(ISNULL(AllowanceType, ''))) AS type, Distance AS distance
     FROM dbo.tbl_LotAllotAllowance WITH (NOLOCK)
-    GROUP BY LTRIM(RTRIM(ExaminerCode))
+    ORDER BY Id
   `);
-  const map = new Map();
-  for (const r of result.recordset || []) {
-    map.set(String(r.ExaminerCode).trim().toUpperCase(), num(r.taKm));
+  const byLot = new Map();
+  const firstByExaminer = new Map();
+  for (const a of result.recordset || []) {
+    if (a.type !== 'TA' && a.type !== 'Local Allowance') continue;
+    byLot.set(a.lotNo, a);
+    if (!firstByExaminer.has(a.code)) firstByExaminer.set(a.code, a);
   }
-  return map;
+  return { byLot, firstByExaminer };
 };
 
-const computeRow = (raw, approval, daDays, taKm) => {
+/** Bills created by Send to COE (tbl_ExaminerRemunerationApproval); declined bills release their lots. */
+const loadBills = async (pool, examinerCode) => {
+  const req = pool.request();
+  let where = "ISNULL(Status, '') <> 'D'";
+  if (examinerCode) {
+    req.input('ExaminerCode', sql.VarChar(50), examinerCode);
+    where += ' AND LTRIM(RTRIM(EvaluatorCode)) = @ExaminerCode';
+  }
+  const result = await req.query(`
+    SELECT Id, UPPER(LTRIM(RTRIM(EvaluatorCode))) AS code, Status, VoucherNo,
+           DA, TA, GrossAmount, TDS, TWF, NetAmount,
+           CopiesUG, CopiesPG, RemunerationUG, RemunerationPG, DADays
+    FROM dbo.tbl_ExaminerRemunerationApproval WITH (NOLOCK)
+    WHERE ${where}
+    ORDER BY Id
+  `);
+  return result.recordset || [];
+};
+
+const stored = (value) => (value == null ? null : num(value));
+
+/**
+ * One portal row = one bill: the examiner's not-yet-billed lots (status P) or a bill sent to COE / Account.
+ * Amounts follow the portal: copies × ₹20 (UG) / ₹25 (PG); TWF 5% internal; TDS 10% aided / government;
+ * DA = allotment days (lots > 30 copies) × ₹540 self-finance / contract, ₹1000 local allowance, else ₹600
+ * (a DA saved in tblAllowance wins); TA = first saved distance × 2 (to and fro) × ₹5.
+ */
+const computeBillRow = ({ raw, lots, allowances, bill }) => {
   const code = clean(raw.EVL_Code);
   const key = (code || '').toUpperCase();
   const nature = clean(raw.NatureCollege);
-  const remUg = num(raw.RenumerationUG);
-  const remPg = num(raw.RenumerationPG);
-  const remTotal = remUg + remPg;
-  const copiesUg = num(raw.TotalCopiesUG);
-  const copiesPg = num(raw.TotalCopiesPG);
   const paperSetter = num(raw.PaperSetter);
   const spDa = num(raw.DA);
   const spTa = num(raw.TravelingAllowance);
 
-  const status = normalizeStatus(approval?.status);
-  const hasStoredAmounts =
-    approval &&
-    ['C', 'S', 'A'].includes(status) &&
-    (approval.grossAmount != null || approval.da != null || approval.ta != null);
-
-  // Portal TWF/TDS rules (pending / default before account edits)
-  const twfDefault = isInternal(nature) ? round2(remTotal * 0.05) : 0;
-  const tdsDefault = isAidedOrGov(nature) ? round2(remTotal * 0.1) : 0;
-
-  // DA: use tblAllowance when set; else Proc_ExaminerDACalculate rule
-  const days = num(daDays);
-  const rate = daRate(nature);
-  const calcDa = days * rate;
-  // Sent / approved rows show the DA & TA saved with the approval, so the columns add up to the stored gross.
-  const storedDa = hasStoredAmounts && approval.da != null;
-  const storedTa = hasStoredAmounts && approval.ta != null;
-  const kpiDa = storedDa ? num(approval.da) : spDa > 0 ? spDa : calcDa;
-  const displayDa = kpiDa;
-  // Portal style: "2400.00 / 4 day(s) x 600"
-  const daLabel =
-    spDa <= 0 && days > 0 && round2(calcDa) === round2(kpiDa)
-      ? `${round2(calcDa).toFixed(2)} / ${days} day(s) x ${rate}`
-      : null;
-
-  // TA: km × ₹5 (portal label); fall back to tblAllowance TA
-  const km = num(taKm);
-  const calcTa = round2(km * 5);
-  const kpiTa = storedTa ? num(approval.ta) : calcTa > 0 ? calcTa : spTa;
-  const displayTa = kpiTa;
-  const taLabel = km > 0 && round2(calcTa) === round2(kpiTa) ? `${round2(calcTa).toFixed(2)} / ${km} km x 5` : null;
-
-  const twf = hasStoredAmounts && approval.twf != null ? num(approval.twf) : twfDefault;
-  const tds = hasStoredAmounts && approval.tds != null ? num(approval.tds) : tdsDefault;
-  const amount = round2(remTotal - twf); // rem after TWF (portal Amount column)
-
-  let gross;
-  let net;
-  if (hasStoredAmounts && approval.grossAmount != null) {
-    gross = num(approval.grossAmount);
-    net = approval.netAmount != null ? num(approval.netAmount) : round2(gross - tds);
-  } else {
-    gross = round2(remTotal - twf + kpiDa + kpiTa + paperSetter);
-    net = round2(gross - tds);
+  // Amounts only count lots already received back from the examiner.
+  const received = lots.filter((l) => l.received);
+  let copiesUg = 0;
+  let copiesPg = 0;
+  for (const l of received) {
+    if (num(l.courseType) === 2) copiesPg += num(l.netCopies);
+    else copiesUg += num(l.netCopies);
   }
+
+  const allowance =
+    received.map((l) => allowances.byLot.get(l.lotNo)).find(Boolean) ||
+    (received.length ? allowances.firstByExaminer.get(key) : null) ||
+    null;
+  const isLocal = allowance?.type === 'Local Allowance';
+
+  const days = new Set(received.filter((l) => num(l.allotCopies) > 30).map((l) => l.allotDay)).size;
+  const rate = isLocal ? 1000 : daRate(nature);
+  const calcDa = days * rate;
+  const km = allowance?.type === 'TA' ? num(allowance.distance) * 2 : 0;
+  const calcTa = round2(km * 5);
+
+  let status = 'P';
+  let remUg = copiesUg * 20;
+  let remPg = copiesPg * 25;
+  let da = spDa > 0 ? spDa : calcDa;
+  let ta = calcTa > 0 ? calcTa : spTa;
+  let daLabel = spDa <= 0 && days > 0 ? `${round2(calcDa).toFixed(2)} / ${days} day(s) x ${rate}` : null;
+  let taLabel = calcTa > 0 ? `${calcTa.toFixed(2)} / ${km} km x 5` : isLocal ? 'Local Allowance' : null;
+  let twf = isInternal(nature) ? round2((remUg + remPg) * 0.05) : 0;
+  let tds = isAidedOrGov(nature) ? round2((remUg + remPg) * 0.1) : 0;
+  let gross = null;
+  let net = null;
+
+  if (bill) {
+    status = normalizeStatus(bill.Status);
+    if (stored(bill.CopiesUG) != null) copiesUg = num(bill.CopiesUG);
+    if (stored(bill.CopiesPG) != null) copiesPg = num(bill.CopiesPG);
+    remUg = stored(bill.RemunerationUG) ?? copiesUg * 20;
+    remPg = stored(bill.RemunerationPG) ?? copiesPg * 25;
+    if (stored(bill.DA) != null && num(bill.DA) !== round2(da)) {
+      da = num(bill.DA);
+      daLabel = null;
+    }
+    if (stored(bill.TA) != null && num(bill.TA) !== round2(ta)) {
+      ta = num(bill.TA);
+      taLabel = null;
+    }
+    if (stored(bill.TWF) != null) twf = num(bill.TWF);
+    if (stored(bill.TDS) != null) tds = num(bill.TDS);
+    gross = stored(bill.GrossAmount);
+    net = stored(bill.NetAmount);
+  }
+
+  const remTotal = remUg + remPg;
+  const amount = round2(remTotal - twf);
+  if (gross == null) gross = round2(amount + da + ta + paperSetter);
+  if (net == null) net = round2(gross - tds);
 
   return {
     evlCode: code,
+    billId: bill ? String(bill.Id) : null,
+    lotCount: lots.length,
     examinerName: clean(raw.tname),
     examinerCollege: clean(raw.ExaminerCollege),
     natureOfAppointment: nature,
@@ -217,18 +250,17 @@ const computeRow = (raw, approval, daDays, taKm) => {
     totalCopiesUg: copiesUg,
     totalCopiesPg: copiesPg,
     totalCopies: copiesUg + copiesPg,
-    returnCopies: num(raw.ReturnCopies),
     remunerationUg: remUg,
     remunerationPg: remPg,
     remunerationTotal: remTotal,
     twf,
     amount,
-    da: displayDa,
-    daKpi: kpiDa,
+    da,
+    daKpi: da,
     daDays: days,
     daLabel,
-    ta: displayTa,
-    taKpi: kpiTa,
+    ta,
+    taKpi: ta,
     taKm: km,
     taLabel,
     paperSetter,
@@ -236,8 +268,8 @@ const computeRow = (raw, approval, daDays, taKm) => {
     tds,
     netAmount: net,
     status,
-    voucherNo: approval?.voucherNo || null,
-    remark: approval?.remark || null,
+    voucherNo: bill ? clean(bill.VoucherNo) : null,
+    remark: null,
   };
 };
 
@@ -284,31 +316,60 @@ const getReport = async (filters = {}) => {
       rows: [],
     };
   }
+
   // Subject filter is case/space-insensitive (unique dropdown labels) — apply in JS after SP.
-  const [raw, approvalMap, daDaysMap, taKmMap] = await Promise.all([
+  const [raw, lots, allowances, bills] = await Promise.all([
     executeReportSp(pool, { examinerCode, subject: '', nature }),
-    loadApprovalMap(pool),
-    loadDaDaysMap(pool),
-    loadTaKmMap(pool),
+    loadLots(pool, examinerCode),
+    loadAllowances(pool),
+    loadBills(pool, examinerCode),
   ]);
 
-  const subjectMap = await loadEvaluatorSubjectMap(
-    pool,
-    (raw || []).map((r) => r.EVL_Code)
-  );
+  const rawByCode = new Map();
+  for (const r of raw) {
+    const key = (clean(r.EVL_Code) || '').toUpperCase();
+    if (key && !rawByCode.has(key)) rawByCode.set(key, r);
+  }
 
-  let allRows = raw.map((r) => {
-    const code = clean(r.EVL_Code);
-    const key = (code || '').toUpperCase();
-    const row = computeRow(r, approvalMap.get(key) || null, daDaysMap.get(key) || 0, taKmMap.get(key) || 0);
+  const unbilled = new Map();
+  const lotsByBill = new Map();
+  for (const l of lots) {
+    if (l.billId != null) {
+      const id = String(l.billId);
+      if (!lotsByBill.has(id)) lotsByBill.set(id, []);
+      lotsByBill.get(id).push(l);
+    } else if (!l.billed) {
+      if (!unbilled.has(l.code)) unbilled.set(l.code, []);
+      unbilled.get(l.code).push(l);
+    }
+  }
+
+  let allRows = [];
+  for (const [code, list] of unbilled) {
+    const r = rawByCode.get(code);
+    if (r) allRows.push(computeBillRow({ raw: r, lots: list, allowances }));
+  }
+  for (const b of bills) {
+    const r = rawByCode.get(b.code);
+    if (r) allRows.push(computeBillRow({ raw: r, lots: lotsByBill.get(String(b.Id)) || [], allowances, bill: b }));
+  }
+
+  const subjectMap = await loadEvaluatorSubjectMap(pool, [...rawByCode.keys()]);
+  for (const row of allRows) {
+    const key = (row.evlCode || '').toUpperCase();
     // Subject column = exact PU_Evaluators_Final.subject
     if (key && subjectMap.has(key)) row.subject = subjectMap.get(key);
-    return row;
-  });
+  }
 
   if (subject) {
     allRows = allRows.filter((r) => subjectMatches(r.subject, subject));
   }
+
+  allRows.sort(
+    (a, b) =>
+      String(a.evlCode || '').localeCompare(String(b.evlCode || '')) ||
+      String(a.billId || '').localeCompare(String(b.billId || ''))
+  );
 
   const counts = { P: 0, C: 0, S: 0, A: 0, ALL: allRows.length };
   for (const r of allRows) {

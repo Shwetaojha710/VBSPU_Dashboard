@@ -203,10 +203,15 @@
           </tr>
         </thead>
         <tbody>
-          @for (r of pagedRows(); track r.evlCode; let i = $index) {
+          @for (r of pagedRows(); track r.evlCode + '-' + (r.billId ?? 'pending'); let i = $index) {
             <tr>
               <td class="col-sn">{{ pageStart() + i }}</td>
-              <td>{{ r.evlCode || '—' }}</td>
+              <td>
+                <strong>{{ r.evlCode || '—' }}</strong>
+                <small class="cell-note">
+                  {{ r.voucherNo ? 'Voucher: ' + r.voucherNo : r.billId ? 'Bill' : 'Pending bill' }} · {{ r.lotCount }} lot(s)
+                </small>
+              </td>
               <td>{{ r.examinerName || '—' }}</td>
               <td>{{ r.natureOfAppointment || '—' }}</td>
               <td>{{ r.subject || '—' }}</td>
@@ -220,17 +225,15 @@
               <td class="num num--deduct">{{ r.twf | number: '1.2-2' }}</td>
               <td class="num">{{ r.amount | number: '1.2-2' }}</td>
               <td class="num">
+                {{ r.da | number: '1.2-2' }}
                 @if (r.daLabel) {
-                  <span [title]="(r.da | number: '1.2-2') ?? ''">{{ r.daLabel }}</span>
-                } @else {
-                  {{ r.da | number: '1.2-2' }}
+                  <small class="cell-note">{{ labelNote(r.daLabel) }}</small>
                 }
               </td>
               <td class="num">
+                {{ r.ta | number: '1.2-2' }}
                 @if (r.taLabel) {
-                  <span [title]="(r.ta | number: '1.2-2') ?? ''">{{ r.taLabel }}</span>
-                } @else {
-                  {{ r.ta | number: '1.2-2' }}
+                  <small class="cell-note">{{ labelNote(r.taLabel) }}</small>
                 }
               </td>
               <td class="num">{{ r.grossAmount | number: '1.2-2' }}</td>
