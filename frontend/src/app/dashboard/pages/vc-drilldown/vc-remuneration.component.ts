@@ -1,0 +1,327 @@
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import type { EChartsOption } from 'echarts';
+import { Subscription } from 'rxjs';
+import { environment } from '../../../../environments/environment';
+import { EchartDirective, EChartClick } from '../../components/echart/echart.directive';
+import { fmt, PALETTE, pct, rupees, shortIndian } from './vc-charts';
+
+interface SubjectRow {
+  label: string;
+  examiners: number;
+  copies: number;
+  grossAmount: number;
+  netAmount: number;
+  rows: {
+    evlCode: string | null;
+    examinerName: string | null;
+    college: string | null;
+    copies: number;
+    grossAmount: number;
+    netAmount: number;
+    approvedOn: string | null;
+  }[];
+}
+
+interface RemunerationResponse {
+  year: string;
+  available: boolean;
+  kpis: {
+    approvedExaminers: number;
+    grossAmount: number;
+    tds: number;
+    netAmount: number;
+    pendingExaminers: number;
+    pendingAmount: number;
+    copies: number;
+  };
+  status: { code: string; label: string; examiners: number; amount: number }[];
+  breakdown: {
+    remunerationUg: number;
+    remunerationPg: number;
+    paperSetter: number;
+    da: number;
+    ta: number;
+    tds: number;
+    twf: number;
+    netAmount: number;
+  };
+  subjects: SubjectRow[];
+  natures: { name: string; value: number }[];
+  days: { date: string; examiners: number; netAmount: number; netCum: number }[];
+}
+
+const TOP_SUBJECTS = 15;
+const STATUS_COLORS: Record<string, string> = { S: '#f59e0b', A: '#16a34a', D: '#dc2626', C: '#94a3b8' };
+
+/** VC drill-down section: examiner remuneration (approved payments, approval status, subject-wise). */
+@Component({
+  selector: 'app-vc-remuneration',
+  imports: [RouterLink, EchartDirective],
+  templateUrl: './vc-remuneration.component.html',
+  styleUrl: './vc-section.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush
+})
+export class VcRemunerationComponent {
+  private readonly http = inject(HttpClient);
+  private sub?: Subscription;
+
+  readonly year = input.required<string>();
+
+  protected readonly data = signal<RemunerationResponse | null>(null);
+  protected readonly loading = signal(false);
+  protected readonly error = signal('');
+  protected readonly subject = signal<string | null>(null);
+
+  protected readonly fmt = fmt;
+  protected readonly rupees = rupees;
+
+  protected readonly kpis = computed(() => {
+    const k = this.data()?.kpis;
+    return [
+      { label: 'Approved examiners', value: fmt(k?.approvedExaminers ?? 0), hint: 'payment approved', tone: 'blue' },
+      { label: 'Copies evaluated', value: fmt(k?.copies ?? 0), hint: 'UG + PG, approved examiners', tone: 'teal' },
+      { label: 'Gross amount', value: rupees(k?.grossAmount ?? 0), hint: 'before TDS & TWF', tone: 'violet' },
+      { label: 'TDS', value: rupees(k?.tds ?? 0), hint: 'income tax deducted', tone: 'red' },
+      { label: 'Net payable', value: rupees(k?.netAmount ?? 0), hint: 'after deductions', tone: 'green' },
+      {
+        label: 'Pending approval',
+        value: fmt(k?.pendingExaminers ?? 0),
+        hint: `${rupees(k?.pendingAmount ?? 0)} net, sent not approved`,
+        tone: 'amber'
+      }
+    ];
+  });
+
+  protected readonly statusOptions = computed((): EChartsOption => {
+    const rows = this.data()?.status ?? [];
+    return {
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        formatter: (p: any) => {
+          const r = rows[p[0]?.dataIndex];
+          return r ? `<b>${r.label}</b><br/>Examiners: ${fmt(r.examiners)}<br/>Net amount: ${rupees(r.amount)}` : '';
+        }
+      },
+      legend: { top: 0, data: ['Examiners', 'Net amount (₹)'] },
+      grid: { left: 50, right: 60, top: 40, bottom: 30 },
+      xAxis: { type: 'category', data: rows.map((r) => r.label), axisLabel: { interval: 0 } },
+      yAxis: [
+        { type: 'value', name: 'Examiners', minInterval: 1 },
+        { type: 'value', name: '₹', axisLabel: { formatter: (v: number) => shortIndian(v) } }
+      ],
+      series: [
+        {
+          name: 'Examiners',
+          type: 'bar',
+          barMaxWidth: 36,
+          data: rows.map((r) => ({ value: r.examiners, itemStyle: { color: STATUS_COLORS[r.code] ?? '#64748b' } })),
+          itemStyle: { borderRadius: [4, 4, 0, 0] },
+          label: { show: true, position: 'top', formatter: (p: any) => fmt(p.value) }
+        },
+        {
+          name: 'Net amount (₹)',
+          type: 'line',
+          yAxisIndex: 1,
+          symbolSize: 9,
+          data: rows.map((r) => r.amount),
+          itemStyle: { color: '#1f4b7a' },
+          lineStyle: { width: 2, type: 'dashed' }
+        }
+      ]
+    };
+  });
+
+  protected readonly breakdownOptions = computed((): EChartsOption => {
+    const b = this.data()?.breakdown;
+    const items = [
+      { name: 'Remuneration UG', value: b?.remunerationUg ?? 0, color: '#2563eb' },
+      { name: 'Remuneration PG', value: b?.remunerationPg ?? 0, color: '#6d28d9' },
+      { name: 'Paper setter', value: b?.paperSetter ?? 0, color: '#0f766e' },
+      { name: 'DA', value: b?.da ?? 0, color: '#ea580c' },
+      { name: 'TA', value: b?.ta ?? 0, color: '#f59e0b' },
+      { name: 'TDS (−)', value: -(b?.tds ?? 0), color: '#dc2626' },
+      { name: 'TWF (−)', value: -(b?.twf ?? 0), color: '#ef4444' },
+      { name: 'Net payable', value: b?.netAmount ?? 0, color: '#16a34a' }
+    ];
+    return {
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        formatter: (p: any) => `${p[0]?.name}<br/><b>${rupees(Math.abs(p[0]?.value ?? 0))}</b>`
+      },
+      grid: { left: 120, right: 70, top: 10, bottom: 20 },
+      xAxis: { type: 'value', axisLabel: { formatter: (v: number) => shortIndian(v) } },
+      yAxis: { type: 'category', inverse: true, data: items.map((i) => i.name) },
+      series: [
+        {
+          type: 'bar',
+          barMaxWidth: 22,
+          data: items.map((i) => ({ value: i.value, itemStyle: { color: i.color, borderRadius: 4 } })),
+          label: { show: true, position: 'right', formatter: (p: any) => rupees(Math.abs(p.value)) }
+        }
+      ]
+    };
+  });
+
+  protected readonly natureOptions = computed((): EChartsOption => {
+    const rows = this.data()?.natures ?? [];
+    const total = rows.reduce((n, r) => n + r.value, 0);
+    return {
+      color: PALETTE,
+      tooltip: { trigger: 'item', formatter: (p: any) => `${p.name}: <b>${fmt(p.value)}</b> (${p.percent}%)` },
+      legend: { type: 'scroll', bottom: 0 },
+      title: {
+        text: fmt(total),
+        subtext: 'Examiners',
+        left: 'center',
+        top: '36%',
+        textStyle: { fontSize: 20, fontWeight: 700, color: '#1d2939' },
+        subtextStyle: { fontSize: 12, color: '#667085' }
+      },
+      series: [
+        {
+          type: 'pie',
+          radius: ['50%', '72%'],
+          center: ['50%', '45%'],
+          label: { show: false },
+          data: rows
+        }
+      ]
+    };
+  });
+
+  protected readonly trendOptions = computed((): EChartsOption => {
+    const days = this.data()?.days ?? [];
+    return {
+      tooltip: {
+        trigger: 'axis',
+        formatter: (p: any) => {
+          const d = days[p[0]?.dataIndex];
+          return d
+            ? `<b>${d.date}</b><br/>Approved: ${fmt(d.examiners)} examiners<br/>Net: ${rupees(d.netAmount)}<br/>Cumulative: ${rupees(d.netCum)}`
+            : '';
+        }
+      },
+      legend: { top: 0, data: ['Net approved (day)', 'Cumulative'] },
+      grid: { left: 60, right: 20, top: 40, bottom: 40 },
+      xAxis: { type: 'category', data: days.map((d) => d.date) },
+      yAxis: { type: 'value', axisLabel: { formatter: (v: number) => shortIndian(v) } },
+      series: [
+        {
+          name: 'Net approved (day)',
+          type: 'bar',
+          barMaxWidth: 28,
+          data: days.map((d) => d.netAmount),
+          itemStyle: { color: '#93c5fd', borderRadius: [4, 4, 0, 0] }
+        },
+        {
+          name: 'Cumulative',
+          type: 'line',
+          smooth: true,
+          symbolSize: 8,
+          data: days.map((d) => d.netCum),
+          itemStyle: { color: '#16a34a' },
+          areaStyle: { opacity: 0.1 }
+        }
+      ]
+    };
+  });
+
+  protected readonly topSubjects = computed(() => (this.data()?.subjects ?? []).slice(0, TOP_SUBJECTS));
+  protected readonly hiddenSubjects = computed(() => Math.max((this.data()?.subjects.length ?? 0) - TOP_SUBJECTS, 0));
+
+  protected readonly subjectOptions = computed((): EChartsOption => {
+    const rows = this.topSubjects();
+    const selected = this.subject();
+    const fade = (label: string) => (selected && label !== selected ? 0.35 : 1);
+    return {
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        formatter: (p: any) => {
+          const r = rows[p[0]?.dataIndex];
+          return r
+            ? `<b>${r.label}</b><br/>Examiners: ${fmt(r.examiners)}<br/>Copies: ${fmt(r.copies)}<br/>Gross: ${rupees(r.grossAmount)}<br/>Net: ${rupees(r.netAmount)}`
+            : '';
+        }
+      },
+      legend: { top: 0, data: ['Net payable (₹)', 'Copies'] },
+      grid: { left: 60, right: 60, top: 40, bottom: 100 },
+      xAxis: {
+        type: 'category',
+        data: rows.map((r) => r.label),
+        axisLabel: { rotate: 35, interval: 0, width: 120, overflow: 'truncate' }
+      },
+      yAxis: [
+        { type: 'value', name: '₹', axisLabel: { formatter: (v: number) => shortIndian(v) } },
+        { type: 'value', name: 'Copies', axisLabel: { formatter: (v: number) => shortIndian(v) } }
+      ],
+      series: [
+        {
+          name: 'Net payable (₹)',
+          type: 'bar',
+          barMaxWidth: 32,
+          data: rows.map((r) => ({ value: r.netAmount, itemStyle: { color: '#16a34a', opacity: fade(r.label) } })),
+          itemStyle: { color: '#16a34a', borderRadius: [4, 4, 0, 0] }
+        },
+        {
+          name: 'Copies',
+          type: 'line',
+          yAxisIndex: 1,
+          symbolSize: 8,
+          data: rows.map((r) => r.copies),
+          itemStyle: { color: '#1f4b7a' }
+        }
+      ]
+    };
+  });
+
+  protected readonly selectedSubject = computed(() => {
+    const s = this.subject();
+    return s ? (this.data()?.subjects.find((r) => r.label === s) ?? null) : null;
+  });
+
+  constructor() {
+    effect(() => {
+      const year = this.year();
+      untracked(() => this.load(year));
+    });
+  }
+
+  protected onSubjectClick(e: EChartClick): void {
+    if (!e.name) return;
+    this.subject.set(e.name === this.subject() ? null : e.name);
+  }
+
+  protected clearSubject(): void {
+    this.subject.set(null);
+  }
+
+  protected pct(part: number, whole: number): string {
+    return pct(part, whole);
+  }
+
+  private load(year: string): void {
+    if (!year) return;
+    this.sub?.unsubscribe();
+    this.loading.set(true);
+    this.error.set('');
+    this.subject.set(null);
+    this.sub = this.http
+      .get<RemunerationResponse>(`${environment.apiUrl}/dashboard/vc-remuneration`, { params: new HttpParams().set('year', year) })
+      .subscribe({
+        next: (res) => {
+          this.data.set(res);
+          this.loading.set(false);
+        },
+        error: () => {
+          this.data.set(null);
+          this.loading.set(false);
+          this.error.set('Could not load remuneration data.');
+        }
+      });
+  }
+}

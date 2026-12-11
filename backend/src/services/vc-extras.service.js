@@ -1,0 +1,219 @@
+const remunerationService = require('./remuneration-summary.service');
+const nodalService = require('./nodal-centre-copy-count.service');
+
+/*
+ * VC drill-down charts for examiner remuneration and nodal-centre copy counts.
+ * Both reuse the read-only report services and only aggregate their rows here.
+ * PAN / bank details are never passed on.
+ *
+ * Remuneration procedures exist only in PU_2027; nodal-centre data only in the main
+ * (current-session) database. Other years have no such records, so they return zeros.
+ */
+
+const YEARS = ['2026', '2027'];
+const DATA_YEAR = '2027';
+const TTL_MS = 5 * 60 * 1000;
+
+const resolveYear = (raw) => {
+  const y = String(raw || '').trim();
+  return YEARS.includes(y) ? y : YEARS[YEARS.length - 1];
+};
+
+const num = (v) => Number(v) || 0;
+
+/** Spelling variants in PU_Evaluators_Final.subject that name the same subject. */
+const SUBJECT_ALIASES = [
+  // Ancient History, Acient History, ANC HISTORY, Ancient Indian History, Archaeology & Culture …
+  { pattern: /^an?c(?:i?e?nt)?\.?\s*(?:indian\s*)?history\b/, label: 'Ancient History' },
+];
+
+/** Groups subject names that differ only in case, spacing, punctuation or a known misspelling. */
+const canonicalSubject = (raw) => {
+  const label = titleCase(raw);
+  if (!label) return 'Not specified';
+  const key = label.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const alias = SUBJECT_ALIASES.find((a) => a.pattern.test(key));
+  return alias ? alias.label : label;
+};
+
+const titleCase = (s) =>
+  String(s || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+
+/** Small per-key cache; concurrent callers share one load. */
+const memo = () => {
+  const store = new Map();
+  return (key, load) => {
+    const hit = store.get(key);
+    if (hit && (hit.pending || Date.now() - hit.at < TTL_MS)) return hit.pending || Promise.resolve(hit.value);
+    const pending = load()
+      .then((value) => {
+        store.set(key, { at: Date.now(), value });
+        return value;
+      })
+      .catch((err) => {
+        store.delete(key);
+        throw err;
+      });
+    store.set(key, { pending });
+    return pending;
+  };
+};
+
+const remunerationCache = memo();
+const nodalCache = memo();
+
+const STATUS_LABELS = { S: 'Sent (pending)', A: 'Approved', D: 'Declined', C: 'Draft' };
+
+const emptyRemuneration = (year) => ({
+  year,
+  available: false,
+  kpis: { approvedExaminers: 0, grossAmount: 0, tds: 0, netAmount: 0, pendingExaminers: 0, pendingAmount: 0, copies: 0 },
+  status: Object.entries(STATUS_LABELS).map(([code, label]) => ({ code, label, examiners: 0, amount: 0 })),
+  breakdown: { remunerationUg: 0, remunerationPg: 0, paperSetter: 0, da: 0, ta: 0, tds: 0, twf: 0, netAmount: 0 },
+  subjects: [],
+  natures: [],
+  days: [],
+});
+
+const loadRemuneration = async (year) => {
+  const [paid, approval] = await Promise.all([
+    remunerationService.getReport({ view: 'summary' }),
+    remunerationService.getReport({ view: 'approval' }),
+  ]);
+  const rows = paid.rows || [];
+  const approvals = approval.rows || [];
+
+  const status = Object.entries(STATUS_LABELS).map(([code, label]) => {
+    const list = approvals.filter((r) => r.status === code);
+    // Net amount: the approval table's GrossAmount is already net of TWF, so it differs from the
+    // payment list's gross; net is the same figure in both.
+    return { code, label, examiners: list.length, amount: list.reduce((n, r) => n + num(r.netAmount), 0) };
+  });
+  const pending = status.find((s) => s.code === 'S');
+
+  const breakdown = {
+    remunerationUg: 0, remunerationPg: 0, paperSetter: 0, da: 0, ta: 0, tds: 0, twf: 0, netAmount: 0,
+  };
+  const subjects = new Map();
+  const natures = new Map();
+  const days = new Map();
+  let copies = 0;
+
+  for (const r of rows) {
+    const rowCopies = num(r.totalCopiesUg) + num(r.totalCopiesPg);
+    copies += rowCopies;
+    breakdown.remunerationUg += num(r.remunerationUg);
+    breakdown.remunerationPg += num(r.remunerationPg);
+    breakdown.paperSetter += num(r.paperSetter);
+    breakdown.da += num(r.da);
+    breakdown.ta += num(r.ta);
+    breakdown.tds += num(r.tds);
+    breakdown.twf += num(r.twf);
+    breakdown.netAmount += num(r.netAmount);
+
+    const subject = canonicalSubject(r.subject);
+    if (!subjects.has(subject)) subjects.set(subject, { label: subject, examiners: 0, copies: 0, grossAmount: 0, netAmount: 0, rows: [] });
+    const s = subjects.get(subject);
+    s.examiners += 1;
+    s.copies += rowCopies;
+    s.grossAmount += num(r.grossAmount);
+    s.netAmount += num(r.netAmount);
+    s.rows.push({
+      evlCode: r.evlCode,
+      examinerName: r.examinerName,
+      college: r.college,
+      copies: rowCopies,
+      grossAmount: num(r.grossAmount),
+      netAmount: num(r.netAmount),
+      approvedOn: r.approvedOnDisplay || r.approvedOn || null,
+    });
+
+    const nature = titleCase(r.natureOfAppointment) || 'Not specified';
+    natures.set(nature, (natures.get(nature) || 0) + 1);
+
+    if (r.approvedOn) {
+      const d = days.get(r.approvedOn) || { date: r.approvedOn, examiners: 0, netAmount: 0 };
+      d.examiners += 1;
+      d.netAmount += num(r.netAmount);
+      days.set(r.approvedOn, d);
+    }
+  }
+
+  let cumulative = 0;
+  return {
+    year,
+    available: true,
+    kpis: {
+      approvedExaminers: rows.length,
+      grossAmount: num(paid.summary?.grossAmount),
+      tds: num(paid.summary?.tds),
+      netAmount: num(paid.summary?.netAmount),
+      pendingExaminers: pending?.examiners || 0,
+      pendingAmount: pending?.amount || 0,
+      copies,
+    },
+    status,
+    breakdown,
+    subjects: [...subjects.values()]
+      .sort((a, b) => b.netAmount - a.netAmount)
+      .map((s) => ({ ...s, rows: s.rows.sort((a, b) => b.netAmount - a.netAmount) })),
+    natures: [...natures.entries()].map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value),
+    days: [...days.values()]
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .map((d) => {
+        cumulative += d.netAmount;
+        return { ...d, netCum: cumulative };
+      }),
+  };
+};
+
+const getVcRemuneration = async ({ year } = {}) => {
+  const y = resolveYear(year);
+  if (y !== DATA_YEAR) return emptyRemuneration(y);
+  return remunerationCache(y, () => loadRemuneration(y));
+};
+
+const pickDefaultDate = (asc) => {
+  if (!asc.length) return null;
+  const today = new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10);
+  const past = asc.filter((d) => d <= today);
+  return past.length ? past[past.length - 1] : asc[0];
+};
+
+const getVcNodal = async ({ year, examDate } = {}) => {
+  const y = resolveYear(year);
+  const empty = { year: y, available: false, dates: [], examDate: null, summary: { nodalCentres: 0, totalCopies: 0, totalCentres: 0, papers: 0 }, nodalCentres: [] };
+  if (y !== DATA_YEAR) return empty;
+
+  const { dates = [] } = await nodalCache('dates', () => nodalService.getFilters());
+  const asc = [...dates].sort();
+  const date = asc.includes(String(examDate || '')) ? String(examDate) : pickDefaultDate(asc);
+  if (!date) return { ...empty, available: true };
+
+  const report = await nodalCache(`report-${date}`, () => nodalService.getReport({ examDate: date }));
+  return {
+    year: y,
+    available: true,
+    dates: [...asc].reverse(),
+    examDate: date,
+    summary: report.summary,
+    nodalCentres: (report.nodalCentres || [])
+      .map((n) => ({
+        code: n.nodalCentreCode,
+        name: n.nodalCentre,
+        copies: n.totalCopies,
+        centres: n.totalCentres,
+        papers: n.papers.length,
+        examCentres: n.centres
+          .map((c) => ({ code: c.examCenterCode, name: c.examCentre, copies: c.copies, colleges: c.colleges }))
+          .sort((a, b) => b.copies - a.copies),
+      }))
+      .sort((a, b) => b.copies - a.copies),
+  };
+};
+
+module.exports = { getVcRemuneration, getVcNodal };

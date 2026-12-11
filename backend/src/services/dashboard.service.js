@@ -1,4 +1,4 @@
-const { getPool } = require('../config/db');
+const { getPool, getPool2ForDatabase } = require('../config/db');
 const config = require('../config');
 const cached = require('../utils/cached');
 const { DISTRICT_FILTER, inScope, inScopeExact, ATTENDANCE_IN_SCOPE } = require('./scope');
@@ -209,6 +209,97 @@ const fetchSummary = async () => {
 };
 
 /** Cached summary, so the large student and result tables are not scanned on every page load. */
-const getSummary = cached(fetchSummary, config.dashboardCacheMs, 'summary-v3');
+const getMainSummary = cached(fetchSummary, config.dashboardCacheMs, 'summary-v3');
 
-module.exports = { getSummary, RESULTS_CTE, YEARS_SHOWN, toTitle, academicYear };
+/** Session databases selectable on the Overview (PU_2026 / PU_2027). */
+const SESSION_YEARS = ['2026', '2027'];
+
+/**
+ * Figures whose tables exist in the session databases. Grievances, PhD and result tables
+ * live only in the main database, so those figures stay as in the main summary.
+ */
+const YEAR_QUERY = `
+SELECT
+  (SELECT COUNT(*) FROM dbo.Student_Data WITH (NOLOCK)) AS totalStudents,
+  (SELECT COUNT(*) FROM dbo.M_College WHERE ${DISTRICT_FILTER}) AS affiliatedColleges,
+  (SELECT COUNT(DISTINCT District) FROM dbo.M_College WHERE ${DISTRICT_FILTER}) AS collegeDistricts,
+  (SELECT COUNT(*) FROM dbo.PU_Evaluators_Final WHERE ISNULL(delflg, 0) = 0 AND ${inScope('collegecode')}) AS evaluators,
+  (SELECT COUNT(*) FROM dbo.PU_Evaluators_Final
+     WHERE ISNULL(delflg, 0) = 0 AND ${inScope('collegecode')} AND CreatedDate < DATEADD(YEAR, -1, GETDATE())) AS evaluatorsPrevious,
+  (SELECT COUNT(*) FROM dbo.PU_Evaluators_Final
+     WHERE ISNULL(delflg, 0) = 0 AND ${inScope('collegecode')}
+       AND ISNULL(IsApproved, 0) = 0 AND ISNULL(IsDeclined, 0) = 0) AS pendingEvaluatorApprovals,
+  (SELECT COUNT(*) FROM dbo.PU_Evaluators_Final
+     WHERE ISNULL(delflg, 0) = 0 AND ${inScope('collegecode')}
+       AND ISNULL(IsApproved, 0) = 0 AND ISNULL(IsDeclined, 0) = 0
+       AND CreatedDate < DATEADD(DAY, -7, GETDATE())) AS pendingEvaluatorApprovalsPrevious,
+  (SELECT COUNT(DISTINCT CAST(a.courseId AS varchar(12)) + '-' + CAST(a.[year] AS varchar(12)))
+     FROM dbo.ExamAttendance a
+     WHERE a.Sessionid = (SELECT MAX(Sessionid) FROM dbo.ExamAttendance) AND ${ATTENDANCE_IN_SCOPE}) AS examsInProgress,
+  (SELECT COUNT(*) FROM dbo.ExamAttendance a
+     WHERE a.Sessionid = (SELECT MAX(Sessionid) FROM dbo.ExamAttendance) AND a.Present = 1 AND ${ATTENDANCE_IN_SCOPE}) AS answerScripts;
+
+SELECT UPPER(LTRIM(RTRIM(District))) AS district, COUNT(*) AS colleges
+FROM dbo.M_College
+WHERE ${DISTRICT_FILTER}
+GROUP BY UPPER(LTRIM(RTRIM(District)))
+ORDER BY colleges DESC;
+`;
+
+const fetchYearFigures = (year) => async () => {
+  const pool = await getPool2ForDatabase(`PU_${year}`);
+  const { recordsets } = await pool.request().query(YEAR_QUERY);
+  const [[totals], districts] = recordsets;
+  return { totals, districts };
+};
+
+const yearLoaders = new Map(
+  SESSION_YEARS.map((y) => [y, cached(fetchYearFigures(y), config.dashboardCacheMs, `summary-year-${y}`)])
+);
+
+/** Main summary; with a session year, the figures held in PU_<year> come from that database. */
+const getSummary = async (year) => {
+  const y = String(year || '').trim();
+  const summary = await getMainSummary();
+  if (!yearLoaders.has(y)) {
+    return { ...summary, years: SESSION_YEARS, year: null, database: 'main' };
+  }
+  const { totals, districts } = await yearLoaders.get(y)();
+  // Grievance, PhD and result tables are not in the session databases: those figures are 0
+  // (as zero-valued rows, so the charts show 0 rather than their design placeholders).
+  return {
+    ...summary,
+    years: SESSION_YEARS,
+    year: y,
+    database: `PU_${y}`,
+    resultSession: null,
+    stats: {
+      totalStudents: totals.totalStudents,
+      affiliatedColleges: totals.affiliatedColleges,
+      newColleges: 0,
+      collegeDistricts: totals.collegeDistricts,
+      facultyAndStaff: totals.evaluators,
+      pendingApprovals: totals.pendingEvaluatorApprovals,
+      activeGrievances: 0,
+      examsInProgress: totals.examsInProgress,
+      answerScripts: totals.answerScripts,
+      passedStudents: 0,
+      phdScholars: 0,
+    },
+    previous: {
+      totalStudents: 0,
+      facultyAndStaff: totals.evaluatorsPrevious,
+      activeGrievances: 0,
+      pendingApprovals: totals.pendingEvaluatorApprovalsPrevious,
+      passedStudents: 0,
+    },
+    enrollment: [{ session: academicYear(y), students: totals.totalStudents }],
+    collegesByDistrict: districts.map((r) => ({ name: toTitle(r.district), colleges: r.colleges })),
+    passPercentage: summary.passPercentage.map((p) => ({ session: p.session, percent: 0 })),
+    grievanceTrend: summary.grievanceTrend.map((g) => ({ ...g, received: 0, resolved: 0 })),
+    grievancesByYear: summary.grievancesByYear.map((g) => ({ ...g, received: 0, resolved: 0 })),
+    activity: [],
+  };
+};
+
+module.exports = { getSummary, SESSION_YEARS, RESULTS_CTE, YEARS_SHOWN, toTitle, academicYear };

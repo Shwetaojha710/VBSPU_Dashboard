@@ -14,11 +14,13 @@ const topCentreMeetingWiseService = require('../services/top-centre-meeting-wise
 const remunerationSummaryService = require('../services/remuneration-summary.service');
 const nodalCentreCopyCountService = require('../services/nodal-centre-copy-count.service');
 const examinerSubjectCopyService = require('../services/examiner-subject-copy.service');
+const vcSummaryService = require('../services/vc-summary.service');
+const vcExtrasService = require('../services/vc-extras.service');
 const ApiError = require('../utils/ApiError');
 
 const getSummary = async (req, res, next) => {
   try {
-    res.status(200).json(await dashboardService.getSummary());
+    res.status(200).json(await dashboardService.getSummary(req.query.year));
   } catch (err) {
     console.error('Dashboard summary failed:', err.message);
     next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
@@ -292,6 +294,33 @@ const getCopyScanBreakdown = async (req, res, next) => {
   }
 };
 
+const getVcSummary = async (req, res, next) => {
+  try {
+    res.status(200).json(await vcSummaryService.getVcSummary({ year: req.query.year }));
+  } catch (err) {
+    console.error('VC summary failed:', err.message);
+    next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
+  }
+};
+
+const getVcRemuneration = async (req, res, next) => {
+  try {
+    res.status(200).json(await vcExtrasService.getVcRemuneration({ year: req.query.year }));
+  } catch (err) {
+    console.error('VC remuneration failed:', err.message);
+    next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
+  }
+};
+
+const getVcNodal = async (req, res, next) => {
+  try {
+    res.status(200).json(await vcExtrasService.getVcNodal({ year: req.query.year, examDate: req.query.examDate }));
+  } catch (err) {
+    console.error('VC nodal centre failed:', err.message);
+    next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
+  }
+};
+
 const getCopyScanTrend = async (req, res, next) => {
   try {
     res.status(200).json(
@@ -484,6 +513,9 @@ module.exports = {
   getCopyScanStatusDetails,
   getCopyScanBreakdown,
   getCopyScanTrend,
+  getVcSummary,
+  getVcRemuneration,
+  getVcNodal,
   getAttendanceVerificationFilters,
   getAttendanceVerificationSummary,
   getTopCentreMeetingWiseFilters,

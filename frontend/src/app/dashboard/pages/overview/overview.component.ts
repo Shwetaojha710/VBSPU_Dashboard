@@ -97,8 +97,16 @@ const CHART_LAYOUTS: Record<'enrollment' | 'examResults' | 'grievances', BarChar
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class OverviewComponent {
+  private readonly store = inject(DashboardStore);
+
   /** Design data with live database figures applied. */
-  protected readonly data = inject(DashboardStore).data;
+  protected readonly data = this.store.data;
+  protected readonly years = this.store.years;
+  protected readonly year = this.store.year;
+
+  protected onYearChange(year: string): void {
+    this.store.setYear(year);
+  }
 
   /** The charts were designed for 5 bars; fewer bars keep the same first and last position. */
   protected readonly layouts = computed(() => {

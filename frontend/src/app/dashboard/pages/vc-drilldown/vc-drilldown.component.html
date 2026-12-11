@@ -40,6 +40,26 @@
     }
   </div>
 
+  <nav class="tabs" role="tablist" aria-label="Report sections">
+    @for (t of tabs; track t.id) {
+      <button
+        type="button"
+        role="tab"
+        class="tab tab--{{ t.id }}"
+        [class.tab--active]="tab() === t.id"
+        [attr.aria-selected]="tab() === t.id"
+        (click)="setTab(t.id)"
+      >
+        <span class="tab__icon" aria-hidden="true">{{ t.icon }}</span>
+        <span class="tab__text">
+          <strong>{{ t.label }}</strong>
+          <small>{{ t.hint }}</small>
+        </span>
+      </button>
+    }
+  </nav>
+
+  @if (tab() === 'evaluation') {
   <div class="grid grid--top">
     <article class="card card--wide">
       <header class="card__head">
@@ -207,11 +227,12 @@
     </article>
   }
 
-  <article class="card">
-    <header class="card__head">
-      <h2>Colleges by district</h2>
-      <span class="card__tag">top 10</span>
-    </header>
-    <div class="chart chart--district" [appEchart]="districtOptions()"></div>
-  </article>
+  }
+
+  @if (year() && tab() === 'remuneration') {
+    <app-vc-remuneration [year]="year()" />
+  }
+  @if (year() && tab() === 'nodal') {
+    <app-vc-nodal [year]="year()" />
+  }
 </section>

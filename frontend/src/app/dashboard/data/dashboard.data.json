@@ -303,10 +303,10 @@
     {
       "title": "Fee Collection",
       "link": "finance-hr-campus",
-      "value": "₹ 152.8 Cr",
+      "value": "₹ 0",
       "icon": "rupee",
       "progress": {
-        "percent": 78,
+        "percent": 0,
         "lines": [
           "of ₹ 195 Cr",
           "target"
@@ -318,33 +318,33 @@
     "title": "Digital Evaluation Status",
     "metrics": [
       {
-        "value": "5,42,211",
+        "value": "0",
         "label": "Answer Scripts"
       },
       {
-        "value": "5,32,006",
+        "value": "0",
         "label": "Scanned",
-        "percent": "(98%)"
+        "percent": "(0%)"
       },
       {
-        "value": "4,87,220",
+        "value": "0",
         "label": "Allocated",
-        "percent": "(96%)"
+        "percent": "(0%)"
       },
       {
-        "value": "3,96,214",
+        "value": "0",
         "label": "Evaluated",
-        "percent": "(73%)"
+        "percent": "(0%)"
       },
       {
-        "value": "32,106",
+        "value": "0",
         "label": "Moderated",
-        "percent": "(6%)"
+        "percent": "(0%)"
       },
       {
-        "value": "58,686",
+        "value": "0",
         "label": "Pending",
-        "percent": "(11%)"
+        "percent": "(0%)"
       }
     ]
   },

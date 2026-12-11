@@ -1,0 +1,76 @@
+<header class="section__head">
+  <div>
+    <h2>Nodal Centre Copy Count</h2>
+    <p>Answer copies per nodal centre for the selected exam date · year {{ year() }}</p>
+  </div>
+  <div class="section__tools">
+    <label class="field">
+      <span>Exam date</span>
+      <select
+        [disabled]="!data()?.dates?.length || loading()"
+        (change)="onDateChange($any($event.target).value)"
+        aria-label="Exam date"
+      >
+        @for (d of data()?.dates ?? []; track d) {
+          <option [value]="d" [selected]="d === data()?.examDate">{{ displayDate(d) }}</option>
+        } @empty {
+          <option value="">No exam dates</option>
+        }
+      </select>
+    </label>
+    <a class="link" routerLink="/nodal-centre-copy-count">Open Nodal Centre report →</a>
+  </div>
+</header>
+
+@if (error()) {
+  <p class="error" role="alert">{{ error() }}</p>
+}
+@if (data() && !data()!.available) {
+  <p class="notice">Nodal centre records are not available for {{ year() }} — figures show 0.</p>
+}
+
+<div class="kpis">
+  @for (k of kpis(); track k.label) {
+    <div class="kpi kpi--{{ k.tone }}">
+      <span class="kpi__label">{{ k.label }}</span>
+      <strong class="kpi__value">{{ k.value }}</strong>
+      <span class="kpi__hint">{{ k.hint }}</span>
+    </div>
+  }
+</div>
+
+<article class="card card--block">
+  <header class="card__head">
+    <div>
+      <h3>Copies by nodal centre</h3>
+      <span class="card__sub">click a nodal centre to see its exam centres</span>
+    </div>
+    @if (nodal()) {
+      <button type="button" class="btn" (click)="clearNodal()">Clear selection</button>
+    }
+  </header>
+  @if (loading()) {
+    <div class="card__loading">Loading…</div>
+  }
+  <div class="chart chart--tall chart--clickable" [appEchart]="nodalOptions()" (chartClick)="onNodalClick($event)"></div>
+  @if (hiddenNodal()) {
+    <p class="card__sub">Top 15 nodal centres by copies · {{ hiddenNodal() }} more not shown.</p>
+  }
+</article>
+
+@if (selectedNodal(); as n) {
+  <article class="card card--block">
+    <header class="card__head">
+      <div>
+        <h3>{{ n.name }}</h3>
+        <span class="card__sub">
+          {{ fmt(n.copies) }} copies · {{ fmt(n.centres) }} exam centres · {{ fmt(n.papers) }} papers
+          @if (n.examCentres.length > 20) {
+            · top 20 centres shown
+          }
+        </span>
+      </div>
+    </header>
+    <div class="chart" [style.height.px]="centreChartHeight()" [appEchart]="centreOptions()"></div>
+  </article>
+}

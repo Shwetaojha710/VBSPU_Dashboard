@@ -1,7 +1,9 @@
 import { DecimalPipe } from '@angular/common';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Subscription } from 'rxjs';
 import { environment } from '../../../../environments/environment';
+import { DashboardStore } from '../../data/dashboard-store.service';
 
 interface PipelineStages {
   barcodeCoded: number;
@@ -35,10 +37,11 @@ const indian = new Intl.NumberFormat('en-IN');
   styleUrl: './copy-scan-status-card.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
 })
-export class CopyScanStatusCardComponent implements OnInit {
+export class CopyScanStatusCardComponent {
   private readonly http = inject(HttpClient);
+  private statusSub?: Subscription;
 
-  protected readonly year = signal(String(new Date().getFullYear()));
+  protected readonly year = inject(DashboardStore).year;
   protected readonly stages = signal<PipelineStages | null>(null);
   protected readonly loading = signal(true);
   protected readonly error = signal(false);
@@ -67,27 +70,20 @@ export class CopyScanStatusCardComponent implements OnInit {
     };
   });
 
-  ngOnInit(): void {
-    this.http
-      .get<{ years: string[]; defaultYear: string }>(`${environment.apiUrl}/dashboard/copy-scan-status/filters`)
-      .subscribe({
-        next: (res) => {
-          const y = res.defaultYear || res.years?.[0] || this.year();
-          this.year.set(y);
-          this.loadStatus(y);
-        },
-        error: () => {
-          this.loadStatus(this.year());
-        }
-      });
+  constructor() {
+    effect(() => {
+      const year = this.year();
+      untracked(() => this.loadStatus(year));
+    });
   }
 
   private loadStatus(year: string): void {
+    this.statusSub?.unsubscribe();
+    this.loading.set(true);
     const params = new HttpParams().set('year', year).set('level', 'all');
-    this.http.get<StatusResponse>(`${environment.apiUrl}/dashboard/copy-scan-status`, { params }).subscribe({
+    this.statusSub = this.http.get<StatusResponse>(`${environment.apiUrl}/dashboard/copy-scan-status`, { params }).subscribe({
       next: (res) => {
         this.stages.set(res.stages);
-        if (res.year) this.year.set(res.year);
         this.loading.set(false);
         this.error.set(false);
       },

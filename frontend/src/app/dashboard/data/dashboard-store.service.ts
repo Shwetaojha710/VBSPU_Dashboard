@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { retry } from 'rxjs';
+import { retry, Subscription } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { BarChartData, DashboardData, DashboardSummary, EnrollmentByType, InsightItem, StatCard } from '../dashboard.models';
 import { DASHBOARD_DATA } from './dashboard.data';
@@ -15,7 +15,7 @@ const LIVE_CAPTIONS: Partial<Record<StatKey, (s: DashboardSummary['stats']) => s
   facultyAndStaff: () => 'registered evaluators',
   pendingApprovals: () => 'evaluator approvals',
   activeGrievances: () => 'pending grievances',
-  totalStudents: () => 'Student_Data',
+  totalStudents: () => 'registered students',
   passedStudents: () => 'students passed'
 };
 
@@ -26,6 +26,10 @@ const LIVE_CAPTIONS: Partial<Record<StatKey, (s: DashboardSummary['stats']) => s
 @Injectable({ providedIn: 'root' })
 export class DashboardStore {
   private readonly http = inject(HttpClient);
+
+  /** Session years selectable on the Overview; each reads its own PU_<year> database. */
+  readonly years = ['2026', '2027'] as const;
+  readonly year = signal<string>('2027');
 
   /** Latest summary from the API; null until it loads (or if it fails). */
   readonly summary = signal<DashboardSummary | null>(null);
@@ -38,19 +42,33 @@ export class DashboardStore {
     return live ? applySummary(DASHBOARD_DATA, live, this.enrollmentByType()) : DASHBOARD_DATA;
   });
 
+  private summarySub?: Subscription;
+
   constructor() {
-    // On a server's very first load (nothing cached yet) this can take minutes; keep trying.
+    this.loadSummary();
     this.http
-      .get<DashboardSummary>(`${environment.apiUrl}/dashboard/summary`)
+      .get<EnrollmentByType>(`${environment.apiUrl}/dashboard/enrollment-by-type`)
+      .pipe(retry({ count: 30, delay: 20000 }))
+      .subscribe({ next: (e) => this.enrollmentByType.set(e), error: () => undefined });
+  }
+
+  setYear(year: string): void {
+    if (year === this.year() || !(this.years as readonly string[]).includes(year)) return;
+    this.year.set(year);
+    this.loadSummary();
+  }
+
+  private loadSummary(): void {
+    this.summarySub?.unsubscribe();
+    this.error.set(false);
+    // On a server's very first load (nothing cached yet) this can take minutes; keep trying.
+    this.summarySub = this.http
+      .get<DashboardSummary>(`${environment.apiUrl}/dashboard/summary`, { params: { year: this.year() } })
       .pipe(retry({ count: 30, delay: 20000 }))
       .subscribe({
         next: (s) => this.summary.set(s),
         error: () => this.error.set(true)
       });
-    this.http
-      .get<EnrollmentByType>(`${environment.apiUrl}/dashboard/enrollment-by-type`)
-      .pipe(retry({ count: 30, delay: 20000 }))
-      .subscribe({ next: (e) => this.enrollmentByType.set(e), error: () => undefined });
   }
 }
 
@@ -85,7 +103,7 @@ function applySummary(base: DashboardData, live: DashboardSummary, byType: Enrol
     },
     screen3: {
       ...base.screen3,
-      activity: live.activity.length
+      activity: live.activity.length || live.year
         ? {
             ...base.screen3.activity,
             items: live.activity.map((a) => ({ title: a.title, detail: a.detail, time: activityTime(a.at) }))

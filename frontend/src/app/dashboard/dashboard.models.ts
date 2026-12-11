@@ -224,6 +224,8 @@ export interface EventsData extends PanelHeading {
 export interface DashboardSummary {
   source: 'database';
   generatedAt: string;
+  /** Session year whose PU_<year> database supplied the figures; null for the main database. */
+  year?: string | null;
   /** Latest result session, e.g. "2025-26". */
   resultSession: string | null;
   stats: {

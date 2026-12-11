@@ -1,4 +1,15 @@
 <!-- Added above the Figma screens (not part of the design frames): live exam / copy pipeline cards. -->
+<div class="year-bar">
+  <label class="year-bar__field">
+    <span>Year</span>
+    <select [value]="year()" (change)="onYearChange($any($event.target).value)" aria-label="Session year">
+      @for (y of years; track y) {
+        <option [value]="y" [selected]="y === year()">{{ y }}</option>
+      }
+    </select>
+  </label>
+</div>
+
 <section class="exam-status" id="exam-status" aria-label="Exam status">
   <a class="tile" routerLink="/exam-status" aria-label="Exam status – appeared vs online, college-wise">
     <app-exam-status-card />

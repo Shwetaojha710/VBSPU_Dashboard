@@ -1,13 +1,15 @@
-import { DecimalPipe } from '@angular/common';
+import { DecimalPipe, registerLocaleData } from '@angular/common';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
+import localeEnIn from '@angular/common/locales/en-IN';
+import { ChangeDetectionStrategy, Component, computed, inject, LOCALE_ID, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import type { EChartsOption } from 'echarts';
 import { environment } from '../../../../environments/environment';
 import { EchartDirective, EChartClick } from '../../components/echart/echart.directive';
 import { DashboardStore } from '../../data/dashboard-store.service';
-
+import { VcNodalComponent } from './vc-nodal.component';
+import { VcRemunerationComponent } from './vc-remuneration.component';
 interface PipelineStages {
   barcodeCoded: number;
   allotted: number;
@@ -48,7 +50,14 @@ interface AttendanceSummary {
   totalAbsent: number;
   totalVerified: number;
   totalDeclined: number;
-  totalCentres: number;
+}
+
+interface VcSummary {
+  year: string;
+  database: string;
+  stats: { totalStudents: number; affiliatedColleges: number; collegeDistricts: number };
+  collegesByDistrict: { name: string; colleges: number }[];
+  attendance: AttendanceSummary;
 }
 
 interface Kpi {
@@ -68,25 +77,41 @@ const COLORS = {
 
 const TOP_BARS = 15;
 
+type VcTab = 'evaluation' | 'remuneration' | 'nodal';
+
+const TABS: { id: VcTab; label: string; hint: string; icon: string }[] = [
+  { id: 'evaluation', label: 'Evaluation', hint: 'pipeline · course · subject · lots', icon: 'E' },
+  { id: 'remuneration', label: 'Examiner Remuneration', hint: 'payments · approval · subject-wise', icon: '₹' },
+  { id: 'nodal', label: 'Nodal Centre Copy Count', hint: 'copies per nodal / exam centre', icon: 'N' }
+];
+
+registerLocaleData(localeEnIn);
+
 /** VC drill-down: university KPIs → evaluation by course → subject → lots, plus attendance. */
 @Component({
   selector: 'app-vc-drilldown',
-  imports: [RouterLink, FormsModule, DecimalPipe, EchartDirective],
+  imports: [RouterLink, FormsModule, DecimalPipe, EchartDirective, VcRemunerationComponent, VcNodalComponent],
   templateUrl: './vc-drilldown.component.html',
   styleUrl: './vc-drilldown.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  // Indian digit grouping (3,61,410) for every number pipe on this page.
+  providers: [{ provide: LOCALE_ID, useValue: 'en-IN' }]
 })
 export class VcDrilldownComponent implements OnInit {
   private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
   private readonly store = inject(DashboardStore);
+  private readonly route = inject(ActivatedRoute);
 
+  protected readonly tabs = TABS;
+  protected readonly tab = signal<VcTab>(readTab(this.route.snapshot.queryParamMap.get('tab')));
   protected readonly years = signal<string[]>([]);
   protected readonly year = signal('');
   protected readonly level = signal<'all' | 'ug' | 'pg'>('all');
 
   protected readonly stages = signal<PipelineStages | null>(null);
-  protected readonly attendance = signal<AttendanceSummary | null>(null);
+  protected readonly summary = signal<VcSummary | null>(null);
+  protected readonly attendance = computed(() => this.summary()?.attendance ?? null);
   protected readonly courseBreakdown = signal<BreakdownResponse | null>(null);
   protected readonly subjectBreakdown = signal<BreakdownResponse | null>(null);
   protected readonly lotBreakdown = signal<BreakdownResponse | null>(null);
@@ -103,8 +128,6 @@ export class VcDrilldownComponent implements OnInit {
   protected readonly trendLoading = signal(false);
   protected readonly error = signal('');
 
-  protected readonly summary = this.store.summary;
-
   protected readonly kpis = computed((): Kpi[] => {
     const s = this.stages();
     const live = this.summary();
@@ -116,7 +139,7 @@ export class VcDrilldownComponent implements OnInit {
       {
         label: 'Total students',
         value: live?.stats.totalStudents ?? 0,
-        hint: 'Student_Data',
+        hint: `registered · session ${this.year()}`,
         tone: 'blue',
         link: '/student-academic'
       },
@@ -168,29 +191,61 @@ export class VcDrilldownComponent implements OnInit {
 
   protected readonly funnelOptions = computed((): EChartsOption => {
     const s = this.stages();
-    const data = s
+    const colors = ['#1f4b7a', '#2563eb', '#16a34a', '#ea580c', '#f59e0b', '#dc2626'];
+    const names = ['Barcode coded', 'Allotted', 'Received', 'Flap scanned', 'OMR scanned', 'Award scanned'];
+    const values = s
       ? [
-          { name: 'Barcode coded', value: s.barcodeCoded },
-          { name: 'Allotted', value: s.allotted },
-          { name: 'Received', value: s.receivedAfterEval },
-          { name: 'Flap scanned', value: s.flap.available ? s.flap.scannedImported : 0 },
-          { name: 'OMR scanned', value: s.omr.scannedImported },
-          { name: 'Award scanned', value: s.award.scannedImported }
+          s.barcodeCoded,
+          s.allotted,
+          s.receivedAfterEval,
+          s.flap.available ? s.flap.scannedImported : 0,
+          s.omr.scannedImported,
+          s.award.scannedImported
         ]
       : [];
     return {
-      tooltip: { trigger: 'item', formatter: (p: any) => `${p.name}<br/><b>${fmt(p.value)}</b>` },
-      color: ['#1f4b7a', '#2563eb', '#16a34a', '#ea580c', '#f59e0b', '#dc2626'],
+      tooltip: {
+        trigger: 'axis',
+        formatter: (params: any) => {
+          const p = params[0];
+          if (!p) return '';
+          const base = values[0] || 0;
+          return `${p.name}<br/><b>${fmt(p.value)}</b>${p.dataIndex ? ` (${pct(p.value, base)} of coded)` : ''}`;
+        }
+      },
+      grid: { left: 64, right: 32, top: 40, bottom: 36 },
+      xAxis: {
+        type: 'category',
+        data: names,
+        boundaryGap: false,
+        axisLabel: {
+          interval: 0,
+          fontWeight: 600,
+          width: 70,
+          overflow: 'break',
+          color: (_: any, i?: number) => colors[i ?? 0]
+        } as any
+      },
+      yAxis: { type: 'value', axisLabel: { formatter: (v: number) => shortNum(v) } },
+      visualMap: {
+        show: false,
+        dimension: 0,
+        pieces: colors.map((color, i) => ({ gt: i - 1, lte: i, color }))
+      },
       series: [
         {
-          type: 'funnel',
-          sort: 'none',
-          left: '8%',
-          width: '84%',
-          minSize: '18%',
-          gap: 3,
-          label: { show: true, position: 'inside', formatter: (p: any) => `${p.name}\n${fmt(p.value)}`, fontSize: 12 },
-          data
+          type: 'line',
+          smooth: 0.3,
+          symbol: 'circle',
+          symbolSize: 12,
+          lineStyle: { width: 4 },
+          areaStyle: { opacity: 0.12 },
+          data: values.map((value, i) => ({
+            value,
+            itemStyle: { color: colors[i], borderColor: '#fff', borderWidth: 2 },
+            label: { color: colors[i] }
+          })),
+          label: { show: true, position: 'top', fontWeight: 700, fontSize: 12, formatter: (p: any) => fmt(p.value) }
         }
       ]
     };
@@ -212,24 +267,6 @@ export class VcDrilldownComponent implements OnInit {
       { name: 'Declined', value: a?.totalDeclined ?? 0, itemStyle: { color: COLORS.notAllotted } },
       { name: 'Not verified', value: pending, itemStyle: { color: '#cbd5e1' } }
     ]);
-  });
-
-  protected readonly districtOptions = computed((): EChartsOption => {
-    const rows = [...(this.summary()?.collegesByDistrict ?? [])].sort((a, b) => b.colleges - a.colleges).slice(0, 10);
-    return {
-      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-      grid: { left: 110, right: 30, top: 10, bottom: 20 },
-      xAxis: { type: 'value' },
-      yAxis: { type: 'category', inverse: true, data: rows.map((r) => r.name) },
-      series: [
-        {
-          type: 'bar',
-          data: rows.map((r) => r.colleges),
-          itemStyle: { color: '#6d28d9', borderRadius: [0, 4, 4, 0] },
-          label: { show: true, position: 'right' }
-        }
-      ]
-    };
   });
 
   /** Course whose subjects are charted: the clicked course, else the course with most copies. */
@@ -291,21 +328,36 @@ export class VcDrilldownComponent implements OnInit {
       .subscribe({
         next: (res) => {
           this.years.set(res.years ?? []);
-          this.year.set(res.defaultYear || res.years?.[0] || '');
+          const shared = this.store.year();
+          this.year.set(res.years?.includes(shared) ? shared : res.defaultYear || res.years?.[0] || '');
           this.loadAll();
+          this.loadSummary();
         },
         error: () => {
           this.loading.set(false);
           this.error.set('Could not load filters.');
         }
       });
-    this.loadAttendance();
+  }
+
+  protected setTab(tab: VcTab): void {
+    if (tab === this.tab()) return;
+    this.tab.set(tab);
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { tab: tab === 'evaluation' ? null : tab },
+      queryParamsHandling: 'merge',
+      replaceUrl: true
+    });
   }
 
   protected onYearChange(value: string): void {
     this.year.set(value);
+    this.store.setYear(value);
+    this.summary.set(null);
     this.resetDrill();
     this.loadAll();
+    this.loadSummary();
   }
 
   protected onLevelChange(value: 'all' | 'ug' | 'pg'): void {
@@ -463,13 +515,17 @@ export class VcDrilldownComponent implements OnInit {
     return params;
   }
 
-  private loadAttendance(): void {
-    const params = new HttpParams().set('page', '1').set('pageSize', '25');
+  private loadSummary(): void {
+    const year = this.year();
     this.http
-      .get<{ summary: AttendanceSummary }>(`${environment.apiUrl}/dashboard/attendance-verification-summary`, { params })
+      .get<VcSummary>(`${environment.apiUrl}/dashboard/vc-summary`, { params: new HttpParams().set('year', year) })
       .subscribe({
-        next: (res) => this.attendance.set(res.summary ?? null),
-        error: () => this.attendance.set(null)
+        next: (res) => {
+          if (this.year() === year) this.summary.set(res);
+        },
+        error: () => {
+          if (this.year() === year) this.summary.set(null);
+        }
       });
   }
 }
@@ -552,6 +608,10 @@ function tcChOptions(rows: BreakdownRow[], selected: string | null, axisName: st
       }
     ]
   };
+}
+
+function readTab(raw: string | null): VcTab {
+  return TABS.some((t) => t.id === raw) ? (raw as VcTab) : 'evaluation';
 }
 
 function shortNum(v: number): string {

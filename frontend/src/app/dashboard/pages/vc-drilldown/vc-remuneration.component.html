@@ -1,0 +1,135 @@
+<header class="section__head">
+  <div>
+    <h2>Examiner Remuneration</h2>
+    <p>Approved payments, approval status and subject-wise payout · year {{ year() }}</p>
+  </div>
+  <a class="link" routerLink="/remuneration-summary">Open Remuneration Summary →</a>
+</header>
+
+@if (error()) {
+  <p class="error" role="alert">{{ error() }}</p>
+}
+@if (data() && !data()!.available) {
+  <p class="notice">Remuneration records are not available for {{ year() }} — figures show 0.</p>
+}
+
+<div class="kpis">
+  @for (k of kpis(); track k.label) {
+    <div class="kpi kpi--{{ k.tone }}">
+      <span class="kpi__label">{{ k.label }}</span>
+      <strong class="kpi__value">{{ k.value }}</strong>
+      <span class="kpi__hint">{{ k.hint }}</span>
+    </div>
+  }
+</div>
+
+<div class="grid grid--split">
+  <article class="card">
+    <header class="card__head">
+      <div>
+        <h3>Approval status</h3>
+        <span class="card__sub">examiners and net amount at each stage</span>
+      </div>
+    </header>
+    @if (loading()) {
+      <div class="card__loading">Loading…</div>
+    }
+    <div class="chart" [appEchart]="statusOptions()"></div>
+  </article>
+
+  <article class="card">
+    <header class="card__head">
+      <div>
+        <h3>Where the money goes</h3>
+        <span class="card__sub">approved payments: earnings, deductions and net</span>
+      </div>
+    </header>
+    @if (loading()) {
+      <div class="card__loading">Loading…</div>
+    }
+    <div class="chart" [appEchart]="breakdownOptions()"></div>
+  </article>
+</div>
+
+<article class="card card--block">
+  <header class="card__head">
+    <div>
+      <h3>Subject-wise payout</h3>
+      <span class="card__sub">click a subject to see its examiners</span>
+    </div>
+    @if (subject()) {
+      <button type="button" class="btn" (click)="clearSubject()">Clear: {{ subject() }}</button>
+    }
+  </header>
+  @if (loading()) {
+    <div class="card__loading">Loading…</div>
+  }
+  <div class="chart chart--tall chart--clickable" [appEchart]="subjectOptions()" (chartClick)="onSubjectClick($event)"></div>
+  @if (hiddenSubjects()) {
+    <p class="card__sub">Top 15 subjects by net payable · {{ hiddenSubjects() }} more not shown.</p>
+  }
+
+  @if (selectedSubject(); as s) {
+    <header class="card__head">
+      <h3>{{ s.label }} — {{ fmt(s.examiners) }} examiners · {{ fmt(s.copies) }} copies · {{ rupees(s.netAmount) }} net</h3>
+    </header>
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Examiner</th>
+            <th>College</th>
+            <th class="num">Copies</th>
+            <th class="num">Gross (₹)</th>
+            <th class="num">Net (₹)</th>
+            <th>Approved on</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (r of s.rows; track r.evlCode ?? $index; let i = $index) {
+            <tr>
+              <td>{{ i + 1 }}</td>
+              <td>{{ r.examinerName || '—' }} <span class="card__sub">{{ r.evlCode }}</span></td>
+              <td>{{ r.college || '—' }}</td>
+              <td class="num">{{ fmt(r.copies) }}</td>
+              <td class="num">{{ fmt(r.grossAmount) }}</td>
+              <td class="num">{{ fmt(r.netAmount) }}</td>
+              <td>{{ r.approvedOn || '—' }}</td>
+            </tr>
+          } @empty {
+            <tr><td colspan="7" class="empty">No examiners.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</article>
+
+<div class="grid grid--split">
+  <article class="card">
+    <header class="card__head">
+      <div>
+        <h3>Date-wise approvals</h3>
+        <span class="card__sub">net amount approved per day and cumulative</span>
+      </div>
+    </header>
+    @if (loading()) {
+      <div class="card__loading">Loading…</div>
+    }
+    <div class="chart" [appEchart]="trendOptions()"></div>
+  </article>
+
+  <article class="card">
+    <header class="card__head">
+      <div>
+        <h3>Nature of appointment</h3>
+        <span class="card__sub">approved examiners</span>
+      </div>
+    </header>
+    @if (loading()) {
+      <div class="card__loading">Loading…</div>
+    }
+    <div class="chart" [appEchart]="natureOptions()"></div>
+  </article>
+</div>

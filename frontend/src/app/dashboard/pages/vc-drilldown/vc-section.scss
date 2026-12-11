@@ -1,0 +1,273 @@
+:host {
+  display: block;
+}
+
+.section__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid #e4e7ec;
+
+  h2 {
+    margin: 0;
+    font-size: 18px;
+    color: #1d2939;
+  }
+
+  p {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: #667085;
+  }
+}
+
+.section__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: #667085;
+
+  select {
+    min-width: 150px;
+    padding: 7px 10px;
+    border: 1px solid #c5cdd8;
+    border-radius: 6px;
+    background: #fff;
+    font: inherit;
+    font-size: 14px;
+    color: #1d2939;
+  }
+}
+
+.link {
+  font-size: 13px;
+  color: var(--color-link);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.notice {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px dashed #d0d5dd;
+  border-radius: 8px;
+  background: #f8fafc;
+  font-size: 13px;
+  color: #475467;
+}
+
+.error {
+  margin: 0 0 12px;
+  color: #b42318;
+  font-weight: 600;
+}
+
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.kpi {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid #e4e7ec;
+  border-left: 4px solid var(--tone);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.kpi--blue { --tone: #1f4b7a; }
+.kpi--green { --tone: #16a34a; }
+.kpi--amber { --tone: #f59e0b; }
+.kpi--red { --tone: #ef4444; }
+.kpi--violet { --tone: #6d28d9; }
+.kpi--teal { --tone: #0f766e; }
+
+.kpi__label,
+.kpi__hint {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.kpi__label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: #667085;
+}
+
+.kpi__value {
+  font-size: 20px;
+  color: var(--tone);
+  white-space: nowrap;
+}
+
+.kpi__hint {
+  font-size: 11px;
+  color: #98a2b3;
+}
+
+.grid {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.grid--split {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.card {
+  position: relative;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid #e4e7ec;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.card--block {
+  margin-bottom: 16px;
+}
+
+.card__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 8px;
+
+  h3 {
+    margin: 0;
+    font-size: 15px;
+    color: #1d2939;
+  }
+}
+
+.card__sub {
+  font-size: 12px;
+  color: #98a2b3;
+}
+
+.card__loading {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  background: rgba(255, 255, 255, 0.75);
+  font-weight: 600;
+  color: #1f4b7a;
+}
+
+.chart {
+  width: 100%;
+  min-width: 0;
+  height: 320px;
+  overflow: hidden;
+}
+
+.chart--tall {
+  height: 380px;
+}
+
+.chart--clickable {
+  cursor: pointer;
+}
+
+.btn {
+  padding: 5px 12px;
+  border: 1px solid #d0d5dd;
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: #475467;
+  cursor: pointer;
+
+  &:hover {
+    background: #f2f4f7;
+  }
+}
+
+.table-wrap {
+  max-height: 420px;
+  overflow: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+
+  th,
+  td {
+    padding: 8px 10px;
+    border-bottom: 1px solid #eef2f6;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  th {
+    position: sticky;
+    top: 0;
+    background: #f8fafc;
+    font-weight: 700;
+    color: #344054;
+  }
+
+  .num {
+    text-align: right;
+  }
+
+  .empty {
+    text-align: center;
+    color: #98a2b3;
+  }
+}
+
+@media (max-width: 1100px) {
+  .grid--split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 700px) {
+  .kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .card {
+    padding: 12px;
+  }
+
+  .chart,
+  .chart--tall {
+    height: 300px;
+  }
+
+  .field select {
+    min-width: 0;
+    width: 100%;
+  }
+}
