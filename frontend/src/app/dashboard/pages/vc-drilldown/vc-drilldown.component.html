@@ -82,26 +82,8 @@
     }
   </nav>
 
-  <article class="card drill">
-    <header class="card__head">
-      <div>
-        <h2>Date-wise: Code vs Copy checked</h2>
-        <span class="card__sub">{{ scopeLabel() }}</span>
-      </div>
-      <div class="toggle" role="group" aria-label="Trend mode">
-        <button type="button" [class.toggle--on]="trendMode() === 'cumulative'" (click)="setTrendMode('cumulative')">
-          Cumulative
-        </button>
-        <button type="button" [class.toggle--on]="trendMode() === 'daily'" (click)="setTrendMode('daily')">Daily</button>
-      </div>
-    </header>
-    @if (trendLoading()) {
-      <div class="card__loading">Loading…</div>
-    }
-    <div class="chart chart--trend" [appEchart]="trendOptions()"></div>
-  </article>
-
-  <article class="card drill">
+  <section class="grid grid--split">
+  <article class="card">
     <header class="card__head">
       <div>
         <h2>Course-wise: Total copies (TC) vs Checked (Ch)</h2>
@@ -124,6 +106,26 @@
       <p class="note">Top 15 courses by copies · {{ hiddenCourses() }} more not shown.</p>
     }
   </article>
+
+  <article class="card">
+    <header class="card__head">
+      <div>
+        <h2>Date-wise: Code vs Copy checked</h2>
+        <span class="card__sub">{{ scopeLabel() }}</span>
+      </div>
+      <div class="toggle" role="group" aria-label="Trend mode">
+        <button type="button" [class.toggle--on]="trendMode() === 'cumulative'" (click)="setTrendMode('cumulative')">
+          Cumulative
+        </button>
+        <button type="button" [class.toggle--on]="trendMode() === 'daily'" (click)="setTrendMode('daily')">Daily</button>
+      </div>
+    </header>
+    @if (trendLoading()) {
+      <div class="card__loading">Loading…</div>
+    }
+    <div class="chart chart--trend" [appEchart]="trendOptions()"></div>
+  </article>
+  </section>
 
   <article class="card drill">
     <header class="card__head">
