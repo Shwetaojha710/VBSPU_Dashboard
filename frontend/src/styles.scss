@@ -83,13 +83,28 @@ body {
   min-height: 100%;
 }
 
-/* The Figma screens are stacked vertically; hide the scrollbar track so each screen
-   keeps the full 1672px frame width. Wheel, touch and keyboard scrolling still work. */
 html {
-  scrollbar-width: none;
+  overflow-y: scroll;
+  scrollbar-width: thin;
+  scrollbar-color: #a8bbc9 transparent;
 
   &::-webkit-scrollbar {
-    display: none;
+    width: 10px;
+    height: 10px;
+  }
+
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background: #a8bbc9;
+    border: 2px solid var(--color-page);
+    border-radius: 6px;
+
+    &:hover {
+      background: #627486;
+    }
   }
 }
 

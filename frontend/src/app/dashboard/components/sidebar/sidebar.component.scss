@@ -2,7 +2,7 @@
   display: block;
   width: calc(var(--sidebar-width) + 1px);
   height: 100%;
-  background: var(--color-sidebar);
+  background: #0369a1;
   border-right: 1px solid var(--color-border-soft);
   overflow: hidden;
 }
@@ -154,14 +154,14 @@
 }
 
 .sidebar__item--active {
-  background: #9b6bc4;
+  background: #0c4a6e;
   color: #fff;
   font-weight: 700;
   box-shadow: inset 3px 0 0 #fff;
 }
 
 .sidebar__item--child.sidebar__item--active {
-  background: #9b6bc4;
+  background: #0c4a6e;
   border-left-color: #fff;
 }
 
