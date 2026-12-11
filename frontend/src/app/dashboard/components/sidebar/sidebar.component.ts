@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { filter, map, startWith } from 'rxjs';
@@ -10,12 +10,15 @@ import { IconComponent } from '../icon/icon.component';
   imports: [IconComponent, RouterLink, RouterLinkActive],
   templateUrl: './sidebar.component.html',
   styleUrl: './sidebar.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '[class.is-collapsed]': 'collapsed()' }
 })
 export class SidebarComponent {
   private readonly router = inject(Router);
 
   readonly items = input.required<NavItem[]>();
+  readonly collapsed = input(false);
+  readonly collapseToggle = output<void>();
 
   protected readonly filterQuery = signal('');
   protected readonly expanded = signal<Set<string>>(new Set());
@@ -30,7 +33,7 @@ export class SidebarComponent {
   );
 
   protected readonly visibleItems = computed(() => {
-    const q = this.filterQuery().trim().toLowerCase();
+    const q = this.collapsed() ? '' : this.filterQuery().trim().toLowerCase();
     const list = this.items();
     if (!q) return list;
     return list

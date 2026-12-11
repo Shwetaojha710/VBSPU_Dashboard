@@ -1,4 +1,4 @@
-<div class="shell" [class.shell--nav]="menuOpen()">
+<div class="shell" [class.shell--nav]="menuOpen()" [class.shell--collapsed]="sidebarCollapsed()">
   <app-header
     class="shell__header"
     [university]="data.university"
@@ -9,7 +9,12 @@
   @if (menuOpen()) {
     <button type="button" class="nav-backdrop" aria-label="Close menu" (click)="menuOpen.set(false)"></button>
   }
-  <app-sidebar class="shell__sidebar" [items]="data.navigation" />
+  <app-sidebar
+    class="shell__sidebar"
+    [items]="data.navigation"
+    [collapsed]="sidebarCollapsed() && !menuOpen()"
+    (collapseToggle)="toggleSidebar()"
+  />
 
   <main class="content">
     <router-outlet />

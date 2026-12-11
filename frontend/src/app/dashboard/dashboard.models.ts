@@ -41,7 +41,9 @@ export type IconName =
   | 'grid-squares'
   | 'download'
   | 'file-spreadsheet'
-  | 'file';
+  | 'file'
+  | 'panel-left-close'
+  | 'panel-left-open';
 
 export interface NavItem {
   label: string;

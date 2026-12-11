@@ -20,6 +20,8 @@ export class DashboardComponent {
 
   protected readonly data = DASHBOARD_DATA;
   protected readonly menuOpen = signal(false);
+  /** Desktop icon-only side menu; remembered across reloads. */
+  protected readonly sidebarCollapsed = signal(readCollapsed());
 
   constructor() {
     this.router.events
@@ -32,5 +34,25 @@ export class DashboardComponent {
 
   protected toggleNav(): void {
     this.menuOpen.update((open) => !open);
+  }
+
+  protected toggleSidebar(): void {
+    const next = !this.sidebarCollapsed();
+    this.sidebarCollapsed.set(next);
+    try {
+      localStorage.setItem(COLLAPSED_KEY, next ? '1' : '0');
+    } catch {
+      /* storage unavailable (private mode) */
+    }
+  }
+}
+
+const COLLAPSED_KEY = 'vbspu.sidebarCollapsed';
+
+function readCollapsed(): boolean {
+  try {
+    return localStorage.getItem(COLLAPSED_KEY) === '1';
+  } catch {
+    return false;
   }
 }

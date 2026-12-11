@@ -1,4 +1,21 @@
 <nav class="sidebar" aria-label="Main navigation">
+  <div class="sidebar__top">
+    <button
+      type="button"
+      class="sidebar__collapse"
+      (click)="collapseToggle.emit()"
+      [attr.aria-expanded]="!collapsed()"
+      [attr.aria-label]="collapsed() ? 'Expand side menu' : 'Collapse side menu'"
+      [title]="collapsed() ? 'Expand menu' : 'Collapse menu'"
+    >
+      <app-icon [name]="collapsed() ? 'panel-left-open' : 'panel-left-close'" [size]="18" [strokeWidth]="2" />
+      @if (!collapsed()) {
+        <span class="sidebar__collapse-text">Menu</span>
+      }
+    </button>
+  </div>
+
+  @if (!collapsed()) {
   <div class="sidebar__filter">
     <label class="sidebar__filter-label" for="sidebar-filter">Find menu</label>
     <div class="sidebar__filter-row">
@@ -20,6 +37,7 @@
       }
     </div>
   </div>
+  }
 
   <ul class="sidebar__list">
     @for (item of visibleItems(); track item.path) {
@@ -33,10 +51,12 @@
               routerLinkActive="sidebar__item--exact"
               [routerLinkActiveOptions]="{ exact: true }"
               ariaCurrentWhenActive="page"
+              [attr.title]="collapsed() ? item.label : null"
             >
               <app-icon class="sidebar__icon" [name]="item.icon" [size]="18" />
               <span class="sidebar__label" [class.sidebar__label--dense]="item.dense">{{ item.label }}</span>
             </a>
+            @if (!collapsed()) {
             <button
               type="button"
               class="sidebar__toggle"
@@ -52,9 +72,10 @@
                 [strokeWidth]="2"
               />
             </button>
+            }
           </div>
 
-          @if (isExpanded(item)) {
+          @if (isExpanded(item) && !collapsed()) {
             <ul class="sidebar__children" role="group" [attr.aria-label]="item.label">
               @for (child of item.children; track child.path) {
                 <li>
@@ -79,6 +100,7 @@
             routerLinkActive="sidebar__item--active"
             [routerLinkActiveOptions]="{ exact: true }"
             ariaCurrentWhenActive="page"
+            [attr.title]="collapsed() ? item.label : null"
           >
             <app-icon class="sidebar__icon" [name]="item.icon" [size]="18" />
             <span class="sidebar__label" [class.sidebar__label--dense]="item.dense">{{ item.label }}</span>

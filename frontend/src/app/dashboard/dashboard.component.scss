@@ -7,6 +7,11 @@
   grid-template-columns: calc(var(--sidebar-width) + 1px) minmax(0, 1fr);
   grid-template-rows: var(--header-height) 1fr;
   min-height: 100vh;
+  transition: grid-template-columns 0.2s ease;
+}
+
+.shell--collapsed {
+  grid-template-columns: calc(var(--sidebar-collapsed-width) + 1px) minmax(0, 1fr);
 }
 
 .shell__header {
@@ -35,7 +40,8 @@
 }
 
 @media (max-width: 1024px) {
-  .shell {
+  .shell,
+  .shell--collapsed {
     grid-template-columns: minmax(0, 1fr);
   }
 
