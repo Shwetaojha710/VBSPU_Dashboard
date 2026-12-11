@@ -140,7 +140,7 @@ const getExamEvaluatorPrint = async (req, res, next) => {
 
 const getExamScheduleDates = async (req, res, next) => {
   try {
-    res.status(200).json(await examScheduleService.getDates());
+    res.status(200).json(await examScheduleService.getDates({ year: req.query.year }));
   } catch (err) {
     console.error('Exam schedule dates failed:', err.message);
     next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
@@ -151,6 +151,7 @@ const getExamSchedule = async (req, res, next) => {
   try {
     res.status(200).json(
       await examScheduleService.getSchedule({
+        year: req.query.year,
         date: req.query.date,
         level: req.query.level,
       })

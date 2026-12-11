@@ -1,9 +1,22 @@
-const { getPool, sql } = require('../config/db');
+const { getPool, getPool2ForDatabase, sql } = require('../config/db');
 
 /**
  * Exam Schedule — UNION ALL of Ug1 / UG3 / UG5 / PG1 / Pg5.
- * Filters: examDate (YYYY-MM-DD), level (all | ug | pg).
+ * Filters: year (2026 | 2027), examDate (YYYY-MM-DD), level (all | ug | pg).
+ *
+ * The schedule tables live in the main database and hold the current (2027) odd-semester
+ * exams; student counts per paper come from that year's session database (PU_<year>).
+ * PU_2026 has no exam schedule (even-semester data only), so 2026 reports unavailable.
  */
+
+const YEARS = ['2026', '2027'];
+const CURRENT_YEAR = '2027';
+const SCHEDULE_YEARS = new Set(['2027']);
+
+const resolveYear = (raw) => {
+  const y = String(raw || '').trim();
+  return YEARS.includes(y) ? y : CURRENT_YEAR;
+};
 
 const BRANCHES = [
   {
@@ -133,7 +146,9 @@ const dateUnionSql = () =>
     '\nUNION\n'
   );
 
-const getDates = async () => {
+const getDates = async ({ year } = {}) => {
+  const y = resolveYear(year);
+  if (!SCHEDULE_YEARS.has(y)) return { year: y, database: `PU_${y}`, available: false, dates: [] };
   const pool = await getPool();
   const result = await pool.request().query(`
     SELECT DISTINCT CONVERT(varchar(10), examDate, 23) AS examDate
@@ -143,10 +158,11 @@ const getDates = async () => {
     ORDER BY examDate ASC
   `);
   const dates = result.recordset.map((r) => formatDate(r.examDate)).filter(Boolean);
-  return { dates: [...new Set(dates)].sort() };
+  return { year: y, database: `PU_${y}`, available: true, dates: [...new Set(dates)].sort() };
 };
 
-const getSchedule = async ({ date, level = 'all' } = {}) => {
+const getSchedule = async ({ year, date, level = 'all' } = {}) => {
+  const y = resolveYear(year);
   const dayRaw = String(date || '').trim().toLowerCase();
   const allDates = !dayRaw || dayRaw === 'all';
   const day = allDates ? null : dayRaw;
@@ -163,7 +179,15 @@ const getSchedule = async ({ date, level = 'all' } = {}) => {
     throw err;
   }
 
-  const cacheKey = `${allDates ? 'all' : day}|${levelKey}`;
+  const database = `PU_${y}`;
+  if (!SCHEDULE_YEARS.has(y)) {
+    return {
+      year: y, database, available: false, date: allDates ? 'all' : day, level: levelKey,
+      totalRecord: 0, ugCount: 0, pgCount: 0, totalStudents: 0, rows: [],
+    };
+  }
+
+  const cacheKey = `${y}|${allDates ? 'all' : day}|${levelKey}`;
   const cached = scheduleCache.get(cacheKey);
   if (cached && Date.now() - cached.at < SCHEDULE_TTL_MS) return cached.value;
 
@@ -221,7 +245,7 @@ const getSchedule = async ({ date, level = 'all' } = {}) => {
   const missingCodes = [];
   for (const code of paperCodes) {
     const key = String(code).toUpperCase();
-    const cachedCount = readCount(key);
+    const cachedCount = readCount(`${y}|${key}`);
     if (cachedCount === undefined) missingCodes.push(code);
     else studentCounts.set(key, cachedCount);
   }
@@ -230,59 +254,29 @@ const getSchedule = async ({ date, level = 'all' } = {}) => {
   const chunks = [];
   for (let i = 0; i < missingCodes.length; i += chunkSize) chunks.push(missingCodes.slice(i, i + chunkSize));
 
+  const sessionPool = chunks.length ? await getPool2ForDatabase(database) : null;
   await runPool(chunks, 4, async (chunk) => {
-    const paperReq = pool.request();
+    const countReq = sessionPool.request();
     const placeholders = chunk
       .map((code, idx) => {
-        paperReq.input(`p${idx}`, sql.VarChar(50), code);
+        countReq.input(`p${idx}`, sql.VarChar(50), code);
         return `@p${idx}`;
       })
       .join(',');
-    const papers = await paperReq.query(`
-      SELECT PK_PaperID AS paperId, LTRIM(RTRIM(PaperCode)) AS paperCode
-      FROM dbo.PaperMaster WITH (NOLOCK)
-      WHERE PaperCode IN (${placeholders})
+    const counted = await countReq.query(`
+      SELECT UPPER(LTRIM(RTRIM(P.PaperCode))) AS paperCode, COUNT(DISTINCT S.StudentId) AS totalStudents
+      FROM dbo.PaperMasterOnline P WITH (NOLOCK)
+      INNER JOIN dbo.EVEN_SEM_PAPERS EP WITH (NOLOCK) ON EP.FK_PaperID = P.PK_PaperID
+      INNER JOIN dbo.Student_Data S WITH (NOLOCK) ON S.RegistrationNo = EP.ExamFormNo
+      WHERE LTRIM(RTRIM(P.PaperCode)) IN (${placeholders})
+      GROUP BY UPPER(LTRIM(RTRIM(P.PaperCode)))
     `);
-    const paperRows = papers.recordset || [];
-    const seen = new Set(paperRows.map((row) => String(row.paperCode).trim().toUpperCase()));
+    const totals = new Map((counted.recordset || []).map((row) => [row.paperCode, Number(row.totalStudents) || 0]));
     for (const code of chunk) {
       const key = String(code).toUpperCase();
-      if (!seen.has(key)) {
-        studentCounts.set(key, 0);
-        rememberCount(key, 0);
-      }
-    }
-    if (!paperRows.length) return;
-
-    const idToCode = new Map();
-    const countReq = pool.request();
-    const idPlaceholders = paperRows
-      .map((row, idx) => {
-        countReq.input(`id${idx}`, sql.BigInt, row.paperId);
-        idToCode.set(String(row.paperId), String(row.paperCode).trim().toUpperCase());
-        return `@id${idx}`;
-      })
-      .join(',');
-    const counted = await countReq.query(`
-      SELECT EP.FK_PaperID AS paperId, COUNT(DISTINCT S.StudentId) AS totalStudents
-      FROM dbo.EVEN_SEM_PAPERS EP WITH (NOLOCK)
-      INNER JOIN dbo.Student_Data S WITH (NOLOCK)
-        ON S.RegistrationNo = EP.ExamFormNo
-       AND S.SessionId = 4
-       AND S.Semester IN (1, 3, 5, 7)
-      WHERE EP.FK_PaperID IN (${idPlaceholders})
-      GROUP BY EP.FK_PaperID
-    `);
-    const totals = new Map();
-    for (const row of counted.recordset || []) {
-      const code = idToCode.get(String(row.paperId));
-      if (!code) continue;
-      totals.set(code, (totals.get(code) || 0) + (Number(row.totalStudents) || 0));
-    }
-    for (const code of seen) {
-      const total = totals.get(code) || 0;
-      studentCounts.set(code, total);
-      rememberCount(code, total);
+      const total = totals.get(key) || 0;
+      studentCounts.set(key, total);
+      rememberCount(`${y}|${key}`, total);
     }
   });
 
@@ -319,6 +313,9 @@ const getSchedule = async ({ date, level = 'all' } = {}) => {
   });
 
   const value = {
+    year: y,
+    database,
+    available: true,
     date: allDates ? 'all' : day,
     level: levelKey,
     totalRecord: rows.length,

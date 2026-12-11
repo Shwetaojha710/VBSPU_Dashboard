@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { environment } from '../../../../environments/environment';
 import { localIsoDate, upcomingExamDates } from '../../data/exam-dates';
+import { DashboardStore } from '../../data/dashboard-store.service';
 import { IconComponent } from '../../components/icon/icon.component';
 
 interface ScheduleRow {
@@ -25,6 +26,9 @@ interface ScheduleRow {
 }
 
 interface ScheduleResponse {
+  year?: string;
+  database?: string;
+  available?: boolean;
   date: string;
   level: string;
   totalRecord: number;
@@ -44,7 +48,13 @@ interface ScheduleResponse {
 })
 export class ExamScheduleComponent implements OnInit {
   private readonly http = inject(HttpClient);
+  private readonly store = inject(DashboardStore);
 
+  protected readonly years = this.store.years;
+  protected readonly year = this.store.year;
+  /** False when the selected year's database (PU_2026) has no exam schedule. */
+  protected readonly available = signal(true);
+  protected readonly database = computed(() => `PU_${this.year()}`);
   protected readonly dates = signal<string[]>([]);
   protected readonly selectedDate = signal('all');
   protected readonly level = signal<'all' | 'ug' | 'pg'>('all');
@@ -101,8 +111,23 @@ export class ExamScheduleComponent implements OnInit {
   });
 
   ngOnInit(): void {
-    this.http.get<{ dates: string[] }>(`${environment.apiUrl}/dashboard/exam-schedule/dates`).subscribe({
+    this.loadDates();
+  }
+
+  protected onYearChange(value: string): void {
+    if (value === this.year()) return;
+    this.store.setYear(value);
+    this.page.set(1);
+    this.loadDates();
+  }
+
+  private loadDates(): void {
+    this.loadingDates.set(true);
+    this.error.set('');
+    const params = new HttpParams().set('year', this.year());
+    this.http.get<{ dates: string[]; available?: boolean }>(`${environment.apiUrl}/dashboard/exam-schedule/dates`, { params }).subscribe({
       next: (res) => {
+        this.available.set(res.available !== false);
         const list = upcomingExamDates(res.dates ?? []);
         this.dates.set(list);
         this.loadingDates.set(false);
@@ -171,9 +196,10 @@ export class ExamScheduleComponent implements OnInit {
     this.searchQuery.set('');
     this.selectedSubject.set('all');
     const date = this.selectedDate() || 'all';
-    const params = new HttpParams().set('date', date).set('level', this.level());
+    const params = new HttpParams().set('year', this.year()).set('date', date).set('level', this.level());
     this.http.get<ScheduleResponse>(`${environment.apiUrl}/dashboard/exam-schedule`, { params }).subscribe({
       next: (res) => {
+        this.available.set(res.available !== false);
         this.rows.set(res.rows ?? []);
         this.totalRecord.set(res.totalRecord ?? 0);
         this.ugCount.set(res.ugCount ?? 0);
@@ -266,7 +292,7 @@ export class ExamScheduleComponent implements OnInit {
     }
 
     this.downloadingSubjectWise.set(true);
-    const params = new HttpParams().set('date', 'all').set('level', level);
+    const params = new HttpParams().set('year', this.year()).set('date', 'all').set('level', level);
     this.http.get<ScheduleResponse>(`${environment.apiUrl}/dashboard/exam-schedule`, { params }).subscribe({
       next: (res) => {
         let list = res.rows ?? [];
@@ -306,7 +332,7 @@ export class ExamScheduleComponent implements OnInit {
     }
 
     this.downloadingAll.set(true);
-    const params = new HttpParams().set('date', 'all').set('level', level);
+    const params = new HttpParams().set('year', this.year()).set('date', 'all').set('level', level);
     this.http.get<ScheduleResponse>(`${environment.apiUrl}/dashboard/exam-schedule`, { params }).subscribe({
       next: (res) => {
         let list = res.rows ?? [];

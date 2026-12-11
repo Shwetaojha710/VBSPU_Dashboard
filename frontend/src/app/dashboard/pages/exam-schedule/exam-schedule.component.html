@@ -22,6 +22,12 @@
     </div>
   </header>
 
+  @if (!available() && !busy()) {
+    <p class="year-notice" role="status">
+      {{ database() }} has no exam schedule for {{ year() }} — figures show 0.
+    </p>
+  }
+
   <div class="stats" aria-label="Schedule summary">
     <div class="stat stat--papers">
       <span class="stat__label">Total papers</span>
@@ -54,6 +60,20 @@
           autocomplete="off"
           spellcheck="false"
         />
+      </label>
+      <label class="field">
+        <span class="field__label">Year</span>
+        <select
+          class="field__control"
+          [ngModel]="year()"
+          (ngModelChange)="onYearChange($event)"
+          [disabled]="loadingDates()"
+          aria-label="Session year"
+        >
+          @for (y of years; track y) {
+            <option [value]="y">{{ y }}</option>
+          }
+        </select>
       </label>
       <label class="field">
         <span class="field__label">Exam date</span>
