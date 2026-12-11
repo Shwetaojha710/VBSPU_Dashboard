@@ -48,6 +48,11 @@
       "icon": "home"
     },
     {
+      "label": "VC Drill-down",
+      "path": "vc-drilldown",
+      "icon": "bar-chart"
+    },
+    {
       "label": "University Governance",
       "path": "university-governance",
       "icon": "blocks"

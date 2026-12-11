@@ -1,0 +1,215 @@
+<section class="page" aria-label="VC drill-down report">
+  <a class="page__link" routerLink="/">← Back to Overview</a>
+
+  <header class="page__header">
+    <div>
+      <h1 class="page__title">VC Drill-down Report</h1>
+      <p class="page__sub">Click any chart to go deeper: University → Course → Subject → Lots.</p>
+    </div>
+    <div class="filters">
+      <label class="field">
+        <span>Year</span>
+        <select [ngModel]="year()" (ngModelChange)="onYearChange($event)" [disabled]="!years().length">
+          @for (y of years(); track y) {
+            <option [value]="y">{{ y }}</option>
+          }
+        </select>
+      </label>
+      <label class="field">
+        <span>UG / PG</span>
+        <select [ngModel]="level()" (ngModelChange)="onLevelChange($event)">
+          <option value="all">All</option>
+          <option value="ug">UG</option>
+          <option value="pg">PG</option>
+        </select>
+      </label>
+    </div>
+  </header>
+
+  @if (error()) {
+    <p class="page__error" role="alert">{{ error() }}</p>
+  }
+
+  <div class="kpis">
+    @for (k of kpis(); track k.label) {
+      <a class="kpi kpi--{{ k.tone }}" [routerLink]="k.link">
+        <span class="kpi__label">{{ k.label }}</span>
+        <strong class="kpi__value">{{ k.value | number }}</strong>
+        <span class="kpi__hint">{{ k.hint }}</span>
+      </a>
+    }
+  </div>
+
+  <div class="grid grid--top">
+    <article class="card card--wide">
+      <header class="card__head">
+        <h2>Evaluation pipeline</h2>
+        <span class="card__tag">click to open Copy Scan Status</span>
+      </header>
+      @if (loading()) {
+        <div class="card__loading">Loading…</div>
+      }
+      <div class="chart chart--funnel" [appEchart]="funnelOptions()" (chartClick)="onFunnelClick()"></div>
+    </article>
+
+    <article class="card">
+      <header class="card__head">
+        <h2>Exam attendance</h2>
+        <a class="card__tag" routerLink="/attendance-verification-summary">details →</a>
+      </header>
+      <div class="chart chart--donut" [appEchart]="attendanceOptions()"></div>
+    </article>
+
+    <article class="card">
+      <header class="card__head">
+        <h2>Attendance verification</h2>
+        <a class="card__tag" routerLink="/attendance-verification-summary">details →</a>
+      </header>
+      <div class="chart chart--donut" [appEchart]="verificationOptions()"></div>
+    </article>
+  </div>
+
+  <nav class="crumbs crumbs--bar" aria-label="Drill path">
+    <span class="crumbs__label">Drill:</span>
+    <button type="button" class="crumb" [class.crumb--active]="!course()" (click)="goToUniversity()">University</button>
+    @if (course()) {
+      <span class="crumb__sep">›</span>
+      <button type="button" class="crumb" [class.crumb--active]="!subject()" (click)="goToCourse()">{{ course() }}</button>
+    }
+    @if (subject()) {
+      <span class="crumb__sep">›</span>
+      <span class="crumb crumb--active">{{ subject() }}</span>
+    }
+  </nav>
+
+  <article class="card drill">
+    <header class="card__head">
+      <div>
+        <h2>Date-wise: Code vs Copy checked</h2>
+        <span class="card__sub">{{ scopeLabel() }}</span>
+      </div>
+      <div class="toggle" role="group" aria-label="Trend mode">
+        <button type="button" [class.toggle--on]="trendMode() === 'cumulative'" (click)="setTrendMode('cumulative')">
+          Cumulative
+        </button>
+        <button type="button" [class.toggle--on]="trendMode() === 'daily'" (click)="setTrendMode('daily')">Daily</button>
+      </div>
+    </header>
+    @if (trendLoading()) {
+      <div class="card__loading">Loading…</div>
+    }
+    <div class="chart chart--trend" [appEchart]="trendOptions()"></div>
+  </article>
+
+  <article class="card drill">
+    <header class="card__head">
+      <div>
+        <h2>Course-wise: Total copies (TC) vs Checked (Ch)</h2>
+        <span class="card__sub">click a course to see its subjects</span>
+      </div>
+      @if (courseBreakdown(); as b) {
+        <div class="totals">
+          <span><b>{{ b.totals.coded | number }}</b> TC</span>
+          <span class="t--ok"><b>{{ b.totals.received | number }}</b> Ch ({{ pct(b.totals.received, b.totals.coded) }})</span>
+          <span class="t--warn"><b>{{ (b.totals.allotted - b.totals.received) | number }}</b> with evaluator</span>
+          <span class="t--bad"><b>{{ (b.totals.coded - b.totals.allotted) | number }}</b> not allotted</span>
+        </div>
+      }
+    </header>
+    @if (courseLoading()) {
+      <div class="card__loading">Loading…</div>
+    }
+    <div class="chart chart--bars" [appEchart]="courseOptions()" (chartClick)="onCourseClick($event)"></div>
+    @if (hiddenCourses()) {
+      <p class="note">Top 15 courses by copies · {{ hiddenCourses() }} more not shown.</p>
+    }
+  </article>
+
+  <article class="card drill">
+    <header class="card__head">
+      <div>
+        <h2>Subject-wise: TC vs Ch — {{ subjectScope() || '—' }}</h2>
+        <span class="card__sub">click a subject to see its lots</span>
+      </div>
+      @if (subjectBreakdown(); as b) {
+        <div class="totals">
+          <span><b>{{ b.totals.coded | number }}</b> TC</span>
+          <span class="t--ok"><b>{{ b.totals.received | number }}</b> Ch ({{ pct(b.totals.received, b.totals.coded) }})</span>
+        </div>
+      }
+    </header>
+    @if (subjectLoading()) {
+      <div class="card__loading">Loading…</div>
+    }
+    <div class="chart chart--bars" [appEchart]="subjectOptions()" (chartClick)="onSubjectClick($event)"></div>
+    @if (hiddenSubjects()) {
+      <p class="note">Top 15 subjects by copies · {{ hiddenSubjects() }} more not shown.</p>
+    }
+  </article>
+
+  @if (subject()) {
+    <article class="card drill">
+      <header class="card__head">
+        <h2>Lots — {{ course() }} › {{ subject() }}</h2>
+        @if (lotBreakdown(); as b) {
+          <div class="totals">
+            <span><b>{{ b.rows.length | number }}</b> lots</span>
+            <span><b>{{ b.totals.coded | number }}</b> TC</span>
+            <span class="t--ok"><b>{{ b.totals.received | number }}</b> Ch</span>
+          </div>
+        }
+      </header>
+      @if (lotLoading()) {
+        <div class="card__loading">Loading…</div>
+      }
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Lot No</th>
+              <th>Paper</th>
+              <th class="num">Copies</th>
+              <th>Status</th>
+              <th>Evaluator</th>
+              <th>Allot date</th>
+              <th>Receive date</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of lotBreakdown()?.rows ?? []; track r.label; let i = $index) {
+              <tr>
+                <td>{{ i + 1 }}</td>
+                <td>{{ r.lotNo }}</td>
+                <td>{{ r.paperCode }} · {{ r.paperName || '—' }}</td>
+                <td class="num">{{ r.coded | number }}</td>
+                <td>
+                  @if (r.received) {
+                    <span class="pill pill--ok">Checked</span>
+                  } @else if (r.allotted) {
+                    <span class="pill pill--warn">With evaluator</span>
+                  } @else {
+                    <span class="pill pill--bad">Not allotted</span>
+                  }
+                </td>
+                <td>{{ r.evaluatorName || r.evaluatorCode || '—' }}</td>
+                <td>{{ r.dateAllot || '—' }}</td>
+                <td>{{ r.dateRece || '—' }}</td>
+              </tr>
+            } @empty {
+              <tr><td colspan="8" class="empty">No lots found.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </article>
+  }
+
+  <article class="card">
+    <header class="card__head">
+      <h2>Colleges by district</h2>
+      <span class="card__tag">top 10</span>
+    </header>
+    <div class="chart chart--district" [appEchart]="districtOptions()"></div>
+  </article>
+</section>

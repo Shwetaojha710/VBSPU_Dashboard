@@ -25,6 +25,12 @@ export const routes: Routes = [
     canActivate: [authGuard],
     children: [
       { path: '', component: OverviewComponent, title: 'VBSPU VC Dashboard' },
+      {
+        path: 'vc-drilldown',
+        loadComponent: () =>
+          import('./dashboard/pages/vc-drilldown/vc-drilldown.component').then((m) => m.VcDrilldownComponent),
+        title: 'VC Drill-down Report – VBSPU Dashboard'
+      },
       { path: 'exam-status', component: ExamStatusComponent, title: 'Exam Status – VBSPU Dashboard' },
       {
         path: 'exam-supervision',

@@ -276,6 +276,38 @@ const getCopyScanStatusFilters = async (req, res, next) => {
   }
 };
 
+const getCopyScanBreakdown = async (req, res, next) => {
+  try {
+    res.status(200).json(
+      await copyScanStatusService.getBreakdown({
+        year: req.query.year,
+        level: req.query.level,
+        course: req.query.course,
+        subject: req.query.subject,
+      })
+    );
+  } catch (err) {
+    console.error('Copy scan breakdown failed:', err.message);
+    next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
+  }
+};
+
+const getCopyScanTrend = async (req, res, next) => {
+  try {
+    res.status(200).json(
+      await copyScanStatusService.getTrend({
+        year: req.query.year,
+        level: req.query.level,
+        course: req.query.course,
+        subject: req.query.subject,
+      })
+    );
+  } catch (err) {
+    console.error('Copy scan trend failed:', err.message);
+    next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
+  }
+};
+
 const getCopyScanStatus = async (req, res, next) => {
   try {
     res.status(200).json(
@@ -450,6 +482,8 @@ module.exports = {
   getCopyScanStatusFilters,
   getCopyScanStatus,
   getCopyScanStatusDetails,
+  getCopyScanBreakdown,
+  getCopyScanTrend,
   getAttendanceVerificationFilters,
   getAttendanceVerificationSummary,
   getTopCentreMeetingWiseFilters,

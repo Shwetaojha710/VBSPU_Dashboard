@@ -744,4 +744,229 @@ const getStageDetails = async (filters = {}) => {
   return value;
 };
 
-module.exports = { getFilters, getStatus, getStageDetails };
+/**
+ * VC drill-down of evaluation progress, one lot counted once:
+ *   no course          → per course
+ *   course             → per subject in that course
+ *   course + subject   → lots of that subject
+ * Copies = STUDENT_MARKS rows in the lot; received = any allotment row with DateReceived.
+ */
+const breakdownCache = new Map();
+
+/** One row per lot with trimmed course / subject, limited to UG / PG when asked. */
+const lotScopeCte = (level) => `
+    LT AS (
+      SELECT DISTINCT
+        L.LOT_NO,
+        ISNULL(NULLIF(LTRIM(RTRIM(L.COURSE)), ''), '—') AS Course,
+        ISNULL(NULLIF(LTRIM(RTRIM(L.SUBJECT)), ''), '—') AS Subject,
+        LTRIM(RTRIM(L.PAPER_CODE)) AS PaperCode,
+        LTRIM(RTRIM(L.PAPER_NAME)) AS PaperName
+      FROM dbo.LOT L WITH (NOLOCK)
+      ${level === 'all' ? '' : `INNER JOIN dbo.Course C WITH (NOLOCK)
+        ON C.Course = L.COURSE AND ISNULL(C.IsDeleted, 0) = 0`}
+      WHERE 1 = 1 ${courseTypeFilter('C', level)}
+    )`;
+
+const readDrillFilters = (filters) => {
+  const course = String(filters.course || '').trim().slice(0, 120);
+  const subject = course ? String(filters.subject || '').trim().slice(0, 200) : '';
+  return { course, subject };
+};
+
+const drillWhere = (course, subject) => `
+    WHERE 1 = 1
+      ${course ? 'AND LT.Course = @course' : ''}
+      ${subject ? 'AND LT.Subject = @subject' : ''}`;
+
+const trendCache = new Map();
+
+/**
+ * Copies coded vs copies checked per day (and running totals) for the drill scope.
+ * Coded = STUDENT_MARKS.REC_DATE; checked = first Lot_Allotment.DateReceived of the lot × its copies.
+ */
+const getTrend = async (filters = {}) => {
+  const year = resolveYear(filters.year);
+  const level = resolveLevel(filters.level);
+  const { course, subject } = readDrillFilters(filters);
+  const cacheKey = `${databaseForYear(year)}:${level}:${course.toLowerCase()}:${subject.toLowerCase()}`;
+  const hit = trendCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < STATUS_TTL_MS) return hit.value;
+
+  const pool = await poolForYear(year);
+  const req = pool.request();
+  req.timeout = 120000;
+  if (course) req.input('course', sql.NVarChar(120), course);
+  if (subject) req.input('subject', sql.NVarChar(200), subject);
+
+  const result = await req.query(`
+    ;WITH ${lotScopeCte(level)},
+    Coded AS (
+      SELECT CAST(SM.REC_DATE AS date) AS d, COUNT(*) AS n
+      FROM dbo.STUDENT_MARKS SM WITH (NOLOCK)
+      INNER JOIN LT ON LT.LOT_NO = SM.LOT_NO
+      ${drillWhere(course, subject)}
+        AND SM.REC_DATE IS NOT NULL
+      GROUP BY CAST(SM.REC_DATE AS date)
+    ),
+    SMC AS (
+      SELECT LOT_NO, COUNT(*) AS Copies
+      FROM dbo.STUDENT_MARKS WITH (NOLOCK)
+      WHERE LOT_NO IS NOT NULL
+      GROUP BY LOT_NO
+    ),
+    Rec AS (
+      SELECT Lot_No, MIN(DateReceived) AS dr
+      FROM dbo.Lot_Allotment WITH (NOLOCK)
+      WHERE DateReceived IS NOT NULL
+      GROUP BY Lot_No
+    ),
+    Checked AS (
+      SELECT CAST(Rec.dr AS date) AS d, SUM(SMC.Copies) AS n
+      FROM Rec
+      INNER JOIN SMC ON SMC.LOT_NO = Rec.Lot_No
+      INNER JOIN LT ON LT.LOT_NO = Rec.Lot_No
+      ${drillWhere(course, subject)}
+      GROUP BY CAST(Rec.dr AS date)
+    )
+    SELECT COALESCE(C.d, K.d) AS d, ISNULL(C.n, 0) AS coded, ISNULL(K.n, 0) AS checked
+    FROM Coded C
+    FULL OUTER JOIN Checked K ON K.d = C.d
+    ORDER BY COALESCE(C.d, K.d)
+  `);
+
+  let codedCum = 0;
+  let checkedCum = 0;
+  const days = (result.recordset || []).map((r) => {
+    codedCum += num(r.coded);
+    checkedCum += num(r.checked);
+    return {
+      date: formatDateTime(r.d),
+      coded: num(r.coded),
+      checked: num(r.checked),
+      codedCum,
+      checkedCum,
+    };
+  });
+
+  const value = {
+    year: String(year),
+    level,
+    course: course || null,
+    subject: subject || null,
+    database: databaseForYear(year),
+    days,
+  };
+  trendCache.set(cacheKey, { at: Date.now(), value });
+  return value;
+};
+
+const getBreakdown = async (filters = {}) => {
+  const year = resolveYear(filters.year);
+  const level = resolveLevel(filters.level);
+  const { course, subject } = readDrillFilters(filters);
+  const cacheKey = `${databaseForYear(year)}:${level}:${course.toLowerCase()}:${subject.toLowerCase()}`;
+  const hit = breakdownCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < STATUS_TTL_MS) return hit.value;
+
+  const pool = await poolForYear(year);
+  const req = pool.request();
+  req.timeout = 120000;
+  if (course) req.input('course', sql.NVarChar(120), course);
+  if (subject) req.input('subject', sql.NVarChar(200), subject);
+
+  const base = `
+    ;WITH SMC AS (
+      SELECT LOT_NO, COUNT(*) AS Copies
+      FROM dbo.STUDENT_MARKS WITH (NOLOCK)
+      WHERE LOT_NO IS NOT NULL
+      GROUP BY LOT_NO
+    ),
+    AL AS (
+      SELECT Lot_No,
+        MAX(CASE WHEN DateReceived IS NOT NULL THEN 1 ELSE 0 END) AS Received,
+        MAX(ExaminerCode) AS ExaminerCode,
+        MAX(ExaminerName) AS ExaminerName,
+        MAX(DateCreated) AS DateAllot,
+        MAX(DateReceived) AS DateRece
+      FROM dbo.Lot_Allotment WITH (NOLOCK)
+      GROUP BY Lot_No
+    ),
+    ${lotScopeCte(level)}`;
+  const where = drillWhere(course, subject);
+
+  let rows;
+  if (course && subject) {
+    const result = await req.query(`
+      ${base}
+      SELECT TOP 2000
+        LT.LOT_NO AS lotNo, LT.PaperCode AS paperCode, LT.PaperName AS paperName,
+        SMC.Copies AS coded,
+        CASE WHEN AL.Lot_No IS NOT NULL THEN SMC.Copies ELSE 0 END AS allotted,
+        CASE WHEN AL.Received = 1 THEN SMC.Copies ELSE 0 END AS received,
+        AL.ExaminerCode AS evaluatorCode, AL.ExaminerName AS evaluatorName,
+        AL.DateAllot AS dateAllot, AL.DateRece AS dateRece
+      FROM SMC
+      INNER JOIN LT ON LT.LOT_NO = SMC.LOT_NO
+      LEFT JOIN AL ON AL.Lot_No = SMC.LOT_NO
+      ${where}
+      ORDER BY CASE WHEN AL.Lot_No IS NULL THEN 0 WHEN AL.Received = 1 THEN 2 ELSE 1 END, LT.LOT_NO
+    `);
+    rows = (result.recordset || []).map((r) => ({
+      label: display(r.lotNo),
+      lotNo: display(r.lotNo),
+      paperCode: display(r.paperCode),
+      paperName: display(r.paperName),
+      coded: num(r.coded),
+      allotted: num(r.allotted),
+      received: num(r.received),
+      evaluatorCode: display(r.evaluatorCode),
+      evaluatorName: display(r.evaluatorName),
+      dateAllot: formatDateTime(r.dateAllot),
+      dateRece: formatDateTime(r.dateRece),
+    }));
+  } else {
+    const groupCol = course ? 'LT.Subject' : 'LT.Course';
+    const result = await req.query(`
+      ${base}
+      SELECT
+        ${groupCol} AS label,
+        COUNT(DISTINCT LT.LOT_NO) AS lots,
+        SUM(SMC.Copies) AS coded,
+        SUM(CASE WHEN AL.Lot_No IS NOT NULL THEN SMC.Copies ELSE 0 END) AS allotted,
+        SUM(CASE WHEN AL.Received = 1 THEN SMC.Copies ELSE 0 END) AS received
+      FROM SMC
+      INNER JOIN LT ON LT.LOT_NO = SMC.LOT_NO
+      LEFT JOIN AL ON AL.Lot_No = SMC.LOT_NO
+      ${where}
+      GROUP BY ${groupCol}
+      ORDER BY coded DESC
+    `);
+    rows = (result.recordset || []).map((r) => ({
+      label: display(r.label) || '—',
+      lots: num(r.lots),
+      coded: num(r.coded),
+      allotted: num(r.allotted),
+      received: num(r.received),
+    }));
+  }
+
+  const totals = rows.reduce(
+    (t, r) => ({ coded: t.coded + r.coded, allotted: t.allotted + r.allotted, received: t.received + r.received }),
+    { coded: 0, allotted: 0, received: 0 }
+  );
+  const value = {
+    year: String(year),
+    level,
+    course: course || null,
+    subject: subject || null,
+    drill: course && subject ? 'lot' : course ? 'subject' : 'course',
+    database: databaseForYear(year),
+    totals,
+    rows,
+  };
+  breakdownCache.set(cacheKey, { at: Date.now(), value });
+  return value;
+};
+
+module.exports = { getFilters, getStatus, getStageDetails, getBreakdown, getTrend };
