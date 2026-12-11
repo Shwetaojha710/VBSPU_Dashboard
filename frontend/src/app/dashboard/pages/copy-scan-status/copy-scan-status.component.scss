@@ -318,6 +318,33 @@
   border-radius: 12px;
   background: #fff;
   overflow: hidden;
+  scroll-margin-top: calc(var(--header-height) + 12px);
+}
+
+.to-top {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 30;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: #0369a1;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.25);
+  cursor: pointer;
+
+  &:hover {
+    background: #0c4a6e;
+  }
+
+  &:focus-visible {
+    outline: 2px solid #0c4a6e;
+    outline-offset: 2px;
+  }
 }
 
 .detail__head {

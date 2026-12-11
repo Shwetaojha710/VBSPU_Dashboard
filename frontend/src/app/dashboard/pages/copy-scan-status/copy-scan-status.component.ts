@@ -1,6 +1,17 @@
 import { DecimalPipe } from '@angular/common';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  ElementRef,
+  HostListener,
+  inject,
+  Injector,
+  OnInit,
+  signal
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { environment } from '../../../../environments/environment';
@@ -112,6 +123,30 @@ const COLUMN_LABELS: Record<string, string> = {
 })
 export class CopyScanStatusComponent implements OnInit {
   private readonly http = inject(HttpClient);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
+
+  protected readonly showTop = signal(false);
+
+  @HostListener('window:scroll')
+  protected onWindowScroll(): void {
+    this.showTop.set(window.scrollY > 300);
+  }
+
+  protected scrollToTop(): void {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  private scrollToDetails(): void {
+    afterNextRender(
+      () => {
+        this.host.nativeElement
+          .querySelector<HTMLElement>('.detail')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      },
+      { injector: this.injector }
+    );
+  }
 
   protected readonly years = signal<string[]>([]);
   protected readonly year = signal(String(new Date().getFullYear()));
@@ -338,6 +373,7 @@ export class CopyScanStatusComponent implements OnInit {
     this.detailPage.set(1);
     this.detailSearch.set('');
     this.loadDetails();
+    this.scrollToDetails();
   }
 
   protected closeDetails(): void {
