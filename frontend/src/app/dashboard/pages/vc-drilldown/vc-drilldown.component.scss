@@ -131,7 +131,7 @@
   top: var(--header-height);
   z-index: 5;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   margin: 0 0 16px;
   border: 1px solid #e4e7ec;
   border-radius: 10px;
@@ -172,6 +172,7 @@
 .tab--evaluation { --tab-color: #1f4b7a; }
 .tab--remuneration { --tab-color: #16a34a; }
 .tab--nodal { --tab-color: #6d28d9; }
+.tab--colleges { --tab-color: #0f766e; }
 
 .tab__icon {
   display: grid;

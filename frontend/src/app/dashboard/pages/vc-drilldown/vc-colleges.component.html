@@ -1,0 +1,122 @@
+<header class="section__head">
+  <div>
+    <h2>College Count</h2>
+    <p>Colleges affiliated to VBSPU by type — Government, Semi-Govt (Aided) and Private · year {{ year() }}</p>
+  </div>
+</header>
+
+@if (error()) {
+  <p class="error" role="alert">{{ error() }}</p>
+}
+
+<div class="kpis">
+  @for (k of kpis(); track k.label) {
+    <button
+      type="button"
+      class="kpi kpi--{{ k.tone }} kpi--button"
+      [class.kpi--selected]="type() === k.key"
+      (click)="selectType(k.key)"
+    >
+      <span class="kpi__label">{{ k.label }}</span>
+      <strong class="kpi__value">{{ k.value }}</strong>
+      <span class="kpi__hint">{{ k.hint }}</span>
+    </button>
+  }
+</div>
+
+<div class="grid grid--split">
+  <article class="card">
+    <header class="card__head">
+      <div>
+        <h3>Colleges by type</h3>
+        <span class="card__sub">click a slice to list those colleges</span>
+      </div>
+    </header>
+    @if (loading()) {
+      <div class="card__loading">Loading…</div>
+    }
+    <div class="chart chart--clickable" [appEchart]="typeOptions()" (chartClick)="onTypeClick($event)"></div>
+  </article>
+
+  <article class="card">
+    <header class="card__head">
+      <div>
+        <h3>District-wise college type</h3>
+        <span class="card__sub">click a bar to list that district's colleges</span>
+      </div>
+    </header>
+    @if (loading()) {
+      <div class="card__loading">Loading…</div>
+    }
+    <div class="chart chart--clickable" [appEchart]="districtOptions()" (chartClick)="onDistrictClick($event)"></div>
+  </article>
+</div>
+
+<article class="card card--block">
+  <header class="card__head">
+    <div>
+      <h3>{{ selectedLabel() }}{{ district() ? ' · ' + district() : '' }}</h3>
+      <span class="card__sub">{{ fmt(rows().length) }} colleges</span>
+    </div>
+    <div class="section__tools">
+      <label class="field">
+        <span>Type</span>
+        <select (change)="type.set($any($event.target).value || null)" aria-label="College type">
+          <option value="" [selected]="!type()">All types</option>
+          @for (t of types(); track t.key) {
+            <option [value]="t.key" [selected]="type() === t.key">{{ t.label }}</option>
+          }
+        </select>
+      </label>
+      <label class="field">
+        <span>District</span>
+        <select (change)="onDistrictChange($any($event.target).value)" aria-label="District">
+          <option value="" [selected]="!district()">All districts</option>
+          @for (d of data()?.districts ?? []; track d) {
+            <option [value]="d" [selected]="district() === d">{{ d }}</option>
+          }
+        </select>
+      </label>
+      <label class="field">
+        <span>Search</span>
+        <input
+          type="search"
+          placeholder="College name or code"
+          [value]="search()"
+          (input)="onSearch($any($event.target).value)"
+        />
+      </label>
+      @if (type() || district() || search()) {
+        <button type="button" class="btn" (click)="clearFilters()">Clear</button>
+      }
+    </div>
+  </header>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Code</th>
+          <th>College</th>
+          <th>District</th>
+          <th>Type</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (c of rows(); track c.code + c.name; let i = $index) {
+          <tr>
+            <td>{{ i + 1 }}</td>
+            <td>{{ c.code }}</td>
+            <td class="wrap">{{ c.name }}</td>
+            <td>{{ c.district }}</td>
+            <td>
+              <span class="type-chip" [style.--chip]="typeColor(c.type)">{{ typeLabel(c.type) }}</span>
+            </td>
+          </tr>
+        } @empty {
+          <tr><td colspan="5" class="empty">No colleges.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</article>

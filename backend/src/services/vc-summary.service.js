@@ -85,4 +85,64 @@ const getVcSummary = async ({ year } = {}) => {
   return data;
 };
 
-module.exports = { getVcSummary };
+/** M_College.CollegeType holds Govt / Aided / Private; Aided colleges are the semi-government ones. */
+const COLLEGE_TYPES = [
+  { key: 'govt', label: 'Government', match: 'GOVT' },
+  { key: 'aided', label: 'Semi-Govt (Aided)', match: 'AIDED' },
+  { key: 'private', label: 'Private', match: 'PRIVATE' },
+  { key: 'other', label: 'Type not set', match: null },
+];
+
+const typeOf = (raw) => {
+  const t = String(raw || '').trim().toUpperCase();
+  return COLLEGE_TYPES.find((c) => c.match === t) || COLLEGE_TYPES[COLLEGE_TYPES.length - 1];
+};
+
+const COLLEGE_TTL_MS = 5 * 60 * 1000;
+const collegeCache = new Map();
+
+const getVcColleges = async ({ year } = {}) => {
+  const y = resolveYear(year);
+  const hit = collegeCache.get(y);
+  if (hit && Date.now() - hit.at < COLLEGE_TTL_MS) return hit.data;
+
+  const database = `PU_${y}`;
+  const pool = await getPool2ForDatabase(database);
+  const { recordset } = await pool.request().query(`
+SELECT LTRIM(RTRIM(CollegeCode)) AS code,
+       LTRIM(RTRIM(CollegeName)) AS name,
+       UPPER(LTRIM(RTRIM(District))) AS district,
+       CollegeType AS type
+FROM dbo.M_College WITH (NOLOCK)
+WHERE ${DISTRICT_FILTER}
+ORDER BY CollegeName;`);
+
+  const districtNames = [...new Set(recordset.map((r) => toTitle(r.district)))].sort();
+  const types = COLLEGE_TYPES.map((t) => ({
+    key: t.key,
+    label: t.label,
+    colleges: 0,
+    byDistrict: Object.fromEntries(districtNames.map((d) => [d, 0])),
+  }));
+  const byKey = Object.fromEntries(types.map((t) => [t.key, t]));
+  const colleges = recordset.map((r) => {
+    const t = typeOf(r.type);
+    const district = toTitle(r.district);
+    byKey[t.key].colleges += 1;
+    byKey[t.key].byDistrict[district] += 1;
+    return { code: r.code, name: r.name, district, type: t.key };
+  });
+
+  const data = {
+    year: y,
+    database,
+    total: colleges.length,
+    districts: districtNames,
+    types: types.filter((t) => t.key !== 'other' || t.colleges > 0),
+    colleges,
+  };
+  collegeCache.set(y, { at: Date.now(), data });
+  return data;
+};
+
+module.exports = { getVcSummary, getVcColleges };

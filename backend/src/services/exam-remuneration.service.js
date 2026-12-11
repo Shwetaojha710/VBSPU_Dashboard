@@ -1,4 +1,4 @@
-const { getPool3, sql } = require('../config/db');
+const { getPool2ForDatabase, getPool3, sql } = require('../config/db');
 const {
   exactSubject,
   subjectMatches,
@@ -40,13 +40,41 @@ const normalizeStatus = (approvalStatus) => {
   return 'P';
 };
 
-const getFilters = async () => {
-  const pool = await getPool3();
+const YEARS = ['2026', '2027'];
+const CURRENT_YEAR = '2027';
+
+const resolveYear = (raw) => {
+  const y = String(raw || '').trim();
+  return YEARS.includes(y) ? y : CURRENT_YEAR;
+};
+
+/**
+ * Session database for the year: 2027 → PU_2027 (DB3), 2026 → PU_2026.
+ * Returns null pool when that database has no remuneration procedures (PU_2026 today).
+ */
+const poolForYear = async (year) => {
+  const y = resolveYear(year);
+  const database = `PU_${y}`;
+  const pool = y === CURRENT_YEAR ? await getPool3() : await getPool2ForDatabase(database);
+  const check = await pool.request().query(`
+    SELECT CASE WHEN OBJECT_ID('dbo.GetExaminerRenumerationReport') IS NOT NULL
+                 AND OBJECT_ID('dbo.Proc_GetExaminerRemunerationApproval') IS NOT NULL THEN 1 ELSE 0 END AS ok`);
+  const available = Number(check.recordset?.[0]?.ok) === 1;
+  return { year: y, database, pool: available ? pool : null, available };
+};
+
+const getFilters = async ({ year } = {}) => {
+  const { year: y, database, pool, available } = await poolForYear(year);
+  if (!pool) {
+    return { subjects: [], natures: [], year: y, database, available, defaultStatus: 'P' };
+  }
   const { subjects, natures } = await loadPortalSubjectNatureFilters(pool, { cleanNature: clean });
   return {
     subjects,
     natures,
-    database: 'PU_2027',
+    year: y,
+    database,
+    available,
     defaultStatus: 'P',
   };
 };
@@ -146,18 +174,23 @@ const computeRow = (raw, approval, daDays, taKm) => {
   const days = num(daDays);
   const rate = daRate(nature);
   const calcDa = days * rate;
-  const displayDa = spDa > 0 ? spDa : calcDa;
-  const kpiDa = hasStoredAmounts && approval.da != null ? num(approval.da) : spDa > 0 ? spDa : calcDa;
+  // Sent / approved rows show the DA & TA saved with the approval, so the columns add up to the stored gross.
+  const storedDa = hasStoredAmounts && approval.da != null;
+  const storedTa = hasStoredAmounts && approval.ta != null;
+  const kpiDa = storedDa ? num(approval.da) : spDa > 0 ? spDa : calcDa;
+  const displayDa = kpiDa;
   // Portal style: "2400.00 / 4 day(s) x 600"
   const daLabel =
-    spDa <= 0 && days > 0 ? `${round2(calcDa).toFixed(2)} / ${days} day(s) x ${rate}` : null;
+    spDa <= 0 && days > 0 && round2(calcDa) === round2(kpiDa)
+      ? `${round2(calcDa).toFixed(2)} / ${days} day(s) x ${rate}`
+      : null;
 
   // TA: km × ₹5 (portal label); fall back to tblAllowance TA
   const km = num(taKm);
   const calcTa = round2(km * 5);
-  const displayTa = calcTa > 0 ? calcTa : spTa;
-  const kpiTa = hasStoredAmounts && approval.ta != null ? num(approval.ta) : calcTa > 0 ? calcTa : spTa;
-  const taLabel = km > 0 ? `${round2(calcTa).toFixed(2)} / ${km} km x 5` : null;
+  const kpiTa = storedTa ? num(approval.ta) : calcTa > 0 ? calcTa : spTa;
+  const displayTa = kpiTa;
+  const taLabel = km > 0 && round2(calcTa) === round2(kpiTa) ? `${round2(calcTa).toFixed(2)} / ${km} km x 5` : null;
 
   const twf = hasStoredAmounts && approval.twf != null ? num(approval.twf) : twfDefault;
   const tds = hasStoredAmounts && approval.tds != null ? num(approval.tds) : tdsDefault;
@@ -241,7 +274,16 @@ const getReport = async (filters = {}) => {
   const nature = String(filters.nature || filters.natureOfAppointment || '').trim();
   const statusFilter = String(filters.status || 'P').trim().toUpperCase() || 'P';
 
-  const pool = await getPool3();
+  const { year, database, pool, available } = await poolForYear(filters.year);
+  if (!pool) {
+    return {
+      totalRecord: 0,
+      counts: { P: 0, C: 0, S: 0, A: 0, ALL: 0 },
+      kpis: emptyKpis(),
+      filters: { examinerCode, subject, nature, status: statusFilter, year, database, available },
+      rows: [],
+    };
+  }
   // Subject filter is case/space-insensitive (unique dropdown labels) — apply in JS after SP.
   const [raw, approvalMap, daDaysMap, taKmMap] = await Promise.all([
     executeReportSp(pool, { examinerCode, subject: '', nature }),
@@ -290,7 +332,9 @@ const getReport = async (filters = {}) => {
       subject,
       nature,
       status: statusFilter === 'ALL' ? 'ALL' : statusFilter,
-      database: 'PU_2027',
+      year,
+      database,
+      available,
     },
     rows,
   };

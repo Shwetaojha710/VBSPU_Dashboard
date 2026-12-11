@@ -201,7 +201,7 @@ const getExamAttendance = async (req, res, next) => {
 
 const getExamRemunerationFilters = async (req, res, next) => {
   try {
-    res.status(200).json(await examRemunerationService.getFilters());
+    res.status(200).json(await examRemunerationService.getFilters({ year: req.query.year }));
   } catch (err) {
     console.error('Exam remuneration filters failed:', err.message);
     next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
@@ -216,6 +216,7 @@ const getExamRemuneration = async (req, res, next) => {
         subject: req.query.subject,
         nature: req.query.nature || req.query.natureOfAppointment,
         status: req.query.status || 'P',
+        year: req.query.year,
       })
     );
   } catch (err) {
@@ -299,6 +300,15 @@ const getVcSummary = async (req, res, next) => {
     res.status(200).json(await vcSummaryService.getVcSummary({ year: req.query.year }));
   } catch (err) {
     console.error('VC summary failed:', err.message);
+    next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
+  }
+};
+
+const getVcColleges = async (req, res, next) => {
+  try {
+    res.status(200).json(await vcSummaryService.getVcColleges({ year: req.query.year }));
+  } catch (err) {
+    console.error('VC college count failed:', err.message);
     next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
   }
 };
@@ -514,6 +524,7 @@ module.exports = {
   getCopyScanBreakdown,
   getCopyScanTrend,
   getVcSummary,
+  getVcColleges,
   getVcRemuneration,
   getVcNodal,
   getAttendanceVerificationFilters,

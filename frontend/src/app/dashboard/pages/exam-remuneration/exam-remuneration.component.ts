@@ -13,7 +13,9 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { Subscription } from 'rxjs';
 import { environment } from '../../../../environments/environment';
+import { DashboardStore } from '../../data/dashboard-store.service';
 import {
   BillDetails,
   buildBillPrintHtml,
@@ -77,12 +79,14 @@ interface ReportResponse {
   counts: StatusCounts;
   kpis: RemKpis;
   rows: RemunerationRow[];
+  filters?: { year?: string; available?: boolean };
 }
 
 interface FiltersResponse {
   subjects: string[];
   natures: string[];
   defaultStatus?: string;
+  available?: boolean;
 }
 
 /** Examiner Remuneration Report — portal Status tabs, SELECT-only (no edits). */
@@ -95,7 +99,14 @@ interface FiltersResponse {
 })
 export class ExamRemunerationComponent implements OnInit {
   private readonly http = inject(HttpClient);
+  private readonly store = inject(DashboardStore);
   private readonly host = inject(ElementRef<HTMLElement>);
+
+  protected readonly years = this.store.years;
+  protected readonly year = this.store.year;
+  /** False when the selected year's database has no remuneration records (PU_2026). */
+  protected readonly available = signal(true);
+  private reportSub?: Subscription;
   private readonly subjectInput = viewChild<ElementRef<HTMLInputElement>>('subjectInput');
 
   protected readonly subjects = signal<string[]>([]);
@@ -541,12 +552,23 @@ export class ExamRemunerationComponent implements OnInit {
     URL.revokeObjectURL(url);
   }
 
+  protected onYearChange(value: string): void {
+    if (value === this.year()) return;
+    this.store.setYear(value);
+    this.filters = { subject: '', nature: '', evlCode: '' };
+    this.subjectQuery.set('');
+    this.searchQuery.set('');
+    this.loadFilters();
+  }
+
   private loadFilters(): void {
     this.loadingFilters.set(true);
-    this.http.get<FiltersResponse>(`${environment.apiUrl}/dashboard/exam-remuneration/filters`).subscribe({
+    const params = new HttpParams().set('year', this.year());
+    this.http.get<FiltersResponse>(`${environment.apiUrl}/dashboard/exam-remuneration/filters`, { params }).subscribe({
       next: (res) => {
         this.subjects.set(res.subjects || []);
         this.natures.set(res.natures || []);
+        this.available.set(res.available !== false);
         this.loadingFilters.set(false);
         this.loadReport();
       },
@@ -561,16 +583,18 @@ export class ExamRemunerationComponent implements OnInit {
   private loadReport(): void {
     this.loading.set(true);
     this.error.set('');
-    let params = new HttpParams().set('status', this.status());
+    let params = new HttpParams().set('status', this.status()).set('year', this.year());
     if (this.filters.subject) params = params.set('subject', this.filters.subject);
     if (this.filters.nature) params = params.set('nature', this.filters.nature);
     if (this.filters.evlCode.trim()) params = params.set('evlCode', this.filters.evlCode.trim());
 
-    this.http
+    this.reportSub?.unsubscribe();
+    this.reportSub = this.http
       .get<ReportResponse>(`${environment.apiUrl}/dashboard/exam-remuneration`, { params })
       .subscribe({
         next: (res) => {
           this.rows.set(res.rows || []);
+          this.available.set(res.filters?.available !== false);
           this.kpis.set(
             res.kpis || {
               examiners: 0,

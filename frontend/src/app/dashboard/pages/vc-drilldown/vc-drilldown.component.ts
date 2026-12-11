@@ -1,7 +1,6 @@
-import { DecimalPipe, registerLocaleData } from '@angular/common';
+import { DecimalPipe } from '@angular/common';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import localeEnIn from '@angular/common/locales/en-IN';
-import { ChangeDetectionStrategy, Component, computed, inject, LOCALE_ID, OnInit, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import type { EChartsOption } from 'echarts';
@@ -9,6 +8,7 @@ import { environment } from '../../../../environments/environment';
 import { EchartDirective, EChartClick } from '../../components/echart/echart.directive';
 import { DashboardStore } from '../../data/dashboard-store.service';
 import { VcNodalComponent } from './vc-nodal.component';
+import { VcCollegesComponent } from './vc-colleges.component';
 import { VcRemunerationComponent } from './vc-remuneration.component';
 interface PipelineStages {
   barcodeCoded: number;
@@ -77,25 +77,22 @@ const COLORS = {
 
 const TOP_BARS = 15;
 
-type VcTab = 'evaluation' | 'remuneration' | 'nodal';
+type VcTab = 'evaluation' | 'remuneration' | 'nodal' | 'colleges';
 
 const TABS: { id: VcTab; label: string; hint: string; icon: string }[] = [
   { id: 'evaluation', label: 'Evaluation', hint: 'pipeline · course · subject · lots', icon: 'E' },
   { id: 'remuneration', label: 'Examiner Remuneration', hint: 'payments · approval · subject-wise', icon: '₹' },
-  { id: 'nodal', label: 'Nodal Centre Copy Count', hint: 'copies per nodal / exam centre', icon: 'N' }
+  { id: 'nodal', label: 'Nodal Centre Copy Count', hint: 'copies per nodal / exam centre', icon: 'N' },
+  { id: 'colleges', label: 'College Count', hint: 'govt · semi-govt · private', icon: 'C' }
 ];
-
-registerLocaleData(localeEnIn);
 
 /** VC drill-down: university KPIs → evaluation by course → subject → lots, plus attendance. */
 @Component({
   selector: 'app-vc-drilldown',
-  imports: [RouterLink, FormsModule, DecimalPipe, EchartDirective, VcRemunerationComponent, VcNodalComponent],
+  imports: [RouterLink, FormsModule, DecimalPipe, EchartDirective, VcRemunerationComponent, VcNodalComponent, VcCollegesComponent],
   templateUrl: './vc-drilldown.component.html',
   styleUrl: './vc-drilldown.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush,
-  // Indian digit grouping (3,61,410) for every number pipe on this page.
-  providers: [{ provide: LOCALE_ID, useValue: 'en-IN' }]
+  changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class VcDrilldownComponent implements OnInit {
   private readonly http = inject(HttpClient);

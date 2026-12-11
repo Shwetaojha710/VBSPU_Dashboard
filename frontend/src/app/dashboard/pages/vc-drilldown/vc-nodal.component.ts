@@ -84,13 +84,23 @@ export class VcNodalComponent {
             : '';
         }
       },
-      grid: { left: 60, right: 20, top: 20, bottom: 110 },
+      grid: { left: 16, right: 24, top: 44, bottom: 8, containLabel: true },
       xAxis: {
         type: 'category',
         data: rows.map((r) => r.name ?? r.code),
-        axisLabel: { rotate: 35, interval: 0, width: 130, overflow: 'truncate' }
+        axisTick: { alignWithLabel: true },
+        axisLabel: { rotate: 30, interval: 0, width: 150, overflow: 'truncate', fontSize: 10, color: '#475467' }
       },
-      yAxis: { type: 'value', name: 'Copies', axisLabel: { formatter: (v: number) => shortIndian(v) } },
+      yAxis: {
+        type: 'value',
+        name: 'Copies',
+        nameLocation: 'end',
+        nameGap: 18,
+        nameTextStyle: { align: 'left', color: '#667085', fontSize: 11, fontWeight: 600 },
+        minInterval: 1,
+        splitLine: { lineStyle: { color: '#eef2f6' } },
+        axisLabel: { formatter: (v: number) => shortIndian(v) }
+      },
       series: [
         {
           type: 'bar',

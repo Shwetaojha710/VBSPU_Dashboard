@@ -9,10 +9,26 @@
         {{ displayKpis().copiesUg | number }} / PG {{ displayKpis().copiesPg | number }} copies · read-only
       </p>
     </div>
-    <button type="button" class="btn btn--excel" (click)="exportExcel()" [disabled]="!filteredRows().length">
-      Export to Excel
-    </button>
+    <div class="page__actions">
+      <label class="year-field">
+        <span>Year</span>
+        <select [value]="year()" (change)="onYearChange($any($event.target).value)" aria-label="Session year">
+          @for (y of years; track y) {
+            <option [value]="y" [selected]="y === year()">{{ y }}</option>
+          }
+        </select>
+      </label>
+      <button type="button" class="btn btn--excel" (click)="exportExcel()" [disabled]="!filteredRows().length">
+        Export to Excel
+      </button>
+    </div>
   </div>
+
+  @if (!available() && !loading()) {
+    <p class="year-notice" role="status">
+      Examiner remuneration records are not available for {{ year() }} — figures show 0.
+    </p>
+  }
 
   <div class="kpis">
     <article class="kpi kpi--blue">

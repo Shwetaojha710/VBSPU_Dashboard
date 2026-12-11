@@ -31,6 +31,7 @@ router.get('/copy-scan-status/trend', dashboardController.getCopyScanTrend);
 router.get('/vc-summary', dashboardController.getVcSummary);
 router.get('/vc-remuneration', dashboardController.getVcRemuneration);
 router.get('/vc-nodal', dashboardController.getVcNodal);
+router.get('/vc-colleges', dashboardController.getVcColleges);
 router.get('/copy-scan-status', dashboardController.getCopyScanStatus);
 router.get('/attendance-verification-summary/filters', dashboardController.getAttendanceVerificationFilters);
 router.get('/attendance-verification-summary', dashboardController.getAttendanceVerificationSummary);
