@@ -206,7 +206,7 @@ const getVcNodal = async ({ year, examDate } = {}) => {
   return {
     year: y,
     available: true,
-    dates: asc,
+    dates: [...asc].reverse(),
     examDate: date,
     summary: report.summary,
     nodalCentres: (report.nodalCentres || [])

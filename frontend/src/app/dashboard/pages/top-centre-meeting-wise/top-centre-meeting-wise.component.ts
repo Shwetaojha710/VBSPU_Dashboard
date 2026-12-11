@@ -126,11 +126,8 @@ export class TopCentreMeetingWiseComponent implements OnInit {
     };
   });
 
-  protected readonly dateMin = computed(() => this.dates()[0] || '');
-  protected readonly dateMax = computed(() => {
-    const list = this.dates();
-    return list.length ? list[list.length - 1] : '';
-  });
+  protected readonly dateMin = computed(() => [...this.dates()].sort()[0] || '');
+  protected readonly dateMax = computed(() => [...this.dates()].sort().at(-1) || '');
 
   ngOnInit(): void {
     this.loadFilters();

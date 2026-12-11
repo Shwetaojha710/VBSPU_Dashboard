@@ -7,18 +7,19 @@ export function localIsoDate(d = new Date()): string {
 }
 
 /**
- * Exam dates from today onward, ascending (today first).
+ * Exam dates from today onward, descending (latest first).
  * Once every exam is over there is nothing upcoming, so the full list is kept to keep the page usable.
  */
 export function upcomingExamDates(dates: readonly (string | null | undefined)[]): string[] {
-  const all = [...new Set(dates.filter((d): d is string => !!d))].sort((a, b) => a.localeCompare(b));
+  const all = [...new Set(dates.filter((d): d is string => !!d))].sort((a, b) => b.localeCompare(a));
   const today = localIsoDate();
   const upcoming = all.filter((d) => d.slice(0, 10) >= today);
   return upcoming.length ? upcoming : all;
 }
 
-/** Default selection for an ascending date list: today, else the next exam date, else the latest one. */
-export function defaultExamDate(asc: readonly string[]): string {
+/** Default selection (any order): today, else the next exam date, else the latest one. */
+export function defaultExamDate(dates: readonly string[]): string {
+  const asc = [...dates].sort((a, b) => a.localeCompare(b));
   const today = localIsoDate();
   return asc.find((d) => d.slice(0, 10) >= today) ?? asc[asc.length - 1] ?? '';
 }
