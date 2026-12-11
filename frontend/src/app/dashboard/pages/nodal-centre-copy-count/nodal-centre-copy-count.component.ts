@@ -4,6 +4,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } 
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { environment } from '../../../../environments/environment';
+import { defaultExamDate, upcomingExamDates } from '../../data/exam-dates';
 import { buildAnnexureHtml, buildReportPdfHtml, printHtml } from './nodal-centre-print';
 
 interface Paper {
@@ -374,9 +375,9 @@ export class NodalCentreCopyCountComponent implements OnInit {
       .get<FiltersResponse>(`${environment.apiUrl}/dashboard/nodal-centre-copy-count/filters`)
       .subscribe({
         next: (res) => {
-          const asc = [...(res.dates ?? [])].sort((a, b) => a.localeCompare(b));
-          this.dates.set([...asc].reverse());
-          this.examDate.set(pickDefaultExamDate(asc));
+          const asc = upcomingExamDates(res.dates ?? []);
+          this.dates.set(asc);
+          this.examDate.set(defaultExamDate(asc));
           this.loadingMeta.set(false);
           if (this.examDate()) this.loadReport();
         },
@@ -419,15 +420,6 @@ export class NodalCentreCopyCountComponent implements OnInit {
         }
       });
   }
-}
-
-function pickDefaultExamDate(asc: string[]): string {
-  if (!asc.length) return '';
-  const now = new Date();
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  if (asc.includes(today)) return today;
-  const past = asc.filter((d) => d <= today);
-  return past.length ? past[past.length - 1] : asc[0];
 }
 
 function nodalMatches(n: NodalCentre, q: string): boolean {

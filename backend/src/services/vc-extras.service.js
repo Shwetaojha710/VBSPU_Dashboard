@@ -177,11 +177,19 @@ const getVcRemuneration = async ({ year } = {}) => {
   return remunerationCache(y, () => loadRemuneration(y));
 };
 
+const todayIst = () => new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10);
+
+/** Exam dates from today (IST) onward; the full list once every exam is over. */
+const upcomingDates = (asc) => {
+  const today = todayIst();
+  const upcoming = asc.filter((d) => d >= today);
+  return upcoming.length ? upcoming : asc;
+};
+
 const pickDefaultDate = (asc) => {
   if (!asc.length) return null;
-  const today = new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10);
-  const past = asc.filter((d) => d <= today);
-  return past.length ? past[past.length - 1] : asc[0];
+  const today = todayIst();
+  return asc.find((d) => d >= today) ?? asc[asc.length - 1];
 };
 
 const getVcNodal = async ({ year, examDate } = {}) => {
@@ -190,7 +198,7 @@ const getVcNodal = async ({ year, examDate } = {}) => {
   if (y !== DATA_YEAR) return empty;
 
   const { dates = [] } = await nodalCache('dates', () => nodalService.getFilters());
-  const asc = [...dates].sort();
+  const asc = upcomingDates([...new Set(dates)].sort());
   const date = asc.includes(String(examDate || '')) ? String(examDate) : pickDefaultDate(asc);
   if (!date) return { ...empty, available: true };
 
@@ -198,7 +206,7 @@ const getVcNodal = async ({ year, examDate } = {}) => {
   return {
     year: y,
     available: true,
-    dates: [...asc].reverse(),
+    dates: asc,
     examDate: date,
     summary: report.summary,
     nodalCentres: (report.nodalCentres || [])

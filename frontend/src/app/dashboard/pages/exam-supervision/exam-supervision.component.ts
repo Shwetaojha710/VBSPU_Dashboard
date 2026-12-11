@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } 
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { environment } from '../../../../environments/environment';
+import { defaultExamDate, upcomingExamDates } from '../../data/exam-dates';
 
 interface SupervisionRow {
   shift: string;
@@ -58,16 +59,13 @@ export class ExamSupervisionComponent implements OnInit {
   ngOnInit(): void {
     this.http.get<{ dates: string[] }>(`${environment.apiUrl}/dashboard/exam-supervision/dates`).subscribe({
       next: (res) => {
-        const list = [...(res.dates ?? [])].sort();
+        const list = upcomingExamDates(res.dates ?? []);
         this.dates.set(list);
         this.loadingDates.set(false);
         if (!list.length) {
           return;
         }
-        // Prefer today's exam date (local calendar day); else nearest upcoming, else last.
-        const today = localIsoDate();
-        const upcoming = list.find((d) => d >= today);
-        const initial = list.includes(today) ? today : upcoming ?? list[list.length - 1];
+        const initial = defaultExamDate(list);
         this.selectedDate.set(initial);
         this.loadReport(initial);
       },
@@ -153,13 +151,6 @@ export class ExamSupervisionComponent implements OnInit {
 }
 
 /** Local calendar date as YYYY-MM-DD (matches exam-supervision API dates). */
-function localIsoDate(d = new Date()): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
 function esc(value: unknown): string {
   return String(value ?? '')
     .replace(/&/g, '&amp;')

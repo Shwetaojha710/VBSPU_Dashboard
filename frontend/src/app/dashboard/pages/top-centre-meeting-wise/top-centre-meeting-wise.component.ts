@@ -4,6 +4,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } 
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { environment } from '../../../../environments/environment';
+import { defaultExamDate, upcomingExamDates } from '../../data/exam-dates';
 
 interface CollegeTypeOption {
   collegeType: string;
@@ -168,7 +169,7 @@ export class TopCentreMeetingWiseComponent implements OnInit {
     const types = this.collegeTypes();
     const dates = this.dates();
     this.filters = {
-      examDate: pickDefaultExamDate(dates),
+      examDate: defaultExamDate(dates),
       collegeType: types.find((t) => t.collegeType === 'SELF FINANCE')?.collegeType || types[0]?.collegeType || 'SELF FINANCE',
       top: 10
     };
@@ -276,11 +277,11 @@ export class TopCentreMeetingWiseComponent implements OnInit {
     this.loadingMeta.set(true);
     this.http.get<FiltersResponse>(`${environment.apiUrl}/dashboard/top-centre-meeting-wise/filters`).subscribe({
       next: (res) => {
-        const dates = [...(res.dates ?? [])].sort((a, b) => a.localeCompare(b));
+        const dates = upcomingExamDates(res.dates ?? []);
         const types = res.collegeTypes ?? [];
         this.dates.set(dates);
         this.collegeTypes.set(types);
-        this.filters.examDate = pickDefaultExamDate(dates);
+        this.filters.examDate = defaultExamDate(dates);
         this.filters.collegeType =
           res.defaultCollegeType ||
           types.find((t) => t.collegeType === 'SELF FINANCE')?.collegeType ||
@@ -343,23 +344,6 @@ export class TopCentreMeetingWiseComponent implements OnInit {
 }
 
 /** Prefer today's exam date; else nearest past; else nearest future. */
-function pickDefaultExamDate(dates: string[]): string {
-  if (!dates.length) return '';
-  const today = localIsoDate();
-  if (dates.includes(today)) return today;
-  const past = dates.filter((d) => d <= today);
-  if (past.length) return past[past.length - 1]; // ASC list → last past is nearest
-  return dates[0];
-}
-
-function localIsoDate(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
 function centreMatches(c: CentreGroup, q: string): boolean {
   const hay = [
     c.rank,

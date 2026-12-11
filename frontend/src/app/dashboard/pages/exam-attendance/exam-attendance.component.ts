@@ -4,6 +4,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } 
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { environment } from '../../../../environments/environment';
+import { defaultExamDate, upcomingExamDates } from '../../data/exam-dates';
 
 interface MeetingOption {
   meetingId: number;
@@ -145,11 +146,9 @@ export class ExamAttendanceComponent implements OnInit {
   ngOnInit(): void {
     this.http.get<{ dates: string[] }>(`${environment.apiUrl}/dashboard/exam-attendance/dates`).subscribe({
       next: (res) => {
-        const list = [...(res.dates ?? [])].sort();
+        const list = upcomingExamDates(res.dates ?? []);
         this.dates.set(list);
-        const today = localIsoDate();
-        const upcoming = list.find((d) => d >= today);
-        this.filters.examDate = list.includes(today) ? today : upcoming ?? list[list.length - 1] ?? '';
+        this.filters.examDate = defaultExamDate(list);
         this.loadingMeta.set(false);
         this.loadMeetings(true);
       },
@@ -219,13 +218,10 @@ export class ExamAttendanceComponent implements OnInit {
   }
 
   protected reset(): void {
-    const dates = this.dates();
-    const today = localIsoDate();
-    const upcoming = dates.find((d) => d >= today);
     this.filters = {
       courseTypeId: 1,
       meetingId: 1,
-      examDate: dates.includes(today) ? today : upcoming ?? dates[dates.length - 1] ?? '',
+      examDate: defaultExamDate(this.dates()),
       centerCode: '',
       status: 'all'
     };
@@ -382,11 +378,6 @@ export class ExamAttendanceComponent implements OnInit {
       }
     });
   }
-}
-
-function localIsoDate(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 function csv(value: unknown): string {

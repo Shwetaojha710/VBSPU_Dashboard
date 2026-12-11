@@ -48,7 +48,7 @@
       "icon": "home"
     },
     {
-      "label": "VC Drill-down",
+      "label": "Dashboard",
       "path": "vc-drilldown",
       "icon": "bar-chart"
     },

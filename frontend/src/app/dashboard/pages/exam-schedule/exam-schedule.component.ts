@@ -4,6 +4,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } 
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { environment } from '../../../../environments/environment';
+import { localIsoDate, upcomingExamDates } from '../../data/exam-dates';
 import { IconComponent } from '../../components/icon/icon.component';
 
 interface ScheduleRow {
@@ -102,7 +103,7 @@ export class ExamScheduleComponent implements OnInit {
   ngOnInit(): void {
     this.http.get<{ dates: string[] }>(`${environment.apiUrl}/dashboard/exam-schedule/dates`).subscribe({
       next: (res) => {
-        const list = [...(res.dates ?? [])].sort();
+        const list = upcomingExamDates(res.dates ?? []);
         this.dates.set(list);
         this.loadingDates.set(false);
         // Prefer today when available; otherwise keep All.
@@ -351,14 +352,6 @@ function rowMatchesQuery(row: ScheduleRow, q: string): boolean {
     .map((v) => String(v ?? '').toLowerCase())
     .join(' ');
   return haystack.includes(q);
-}
-
-function localIsoDate(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
 }
 
 function csv(value: unknown): string {

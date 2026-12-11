@@ -29,7 +29,7 @@ export const routes: Routes = [
         path: 'vc-drilldown',
         loadComponent: () =>
           import('./dashboard/pages/vc-drilldown/vc-drilldown.component').then((m) => m.VcDrilldownComponent),
-        title: 'VC Drill-down Report – VBSPU Dashboard'
+        title: 'Dashboard – VBSPU Dashboard'
       },
       { path: 'exam-status', component: ExamStatusComponent, title: 'Exam Status – VBSPU Dashboard' },
       {
