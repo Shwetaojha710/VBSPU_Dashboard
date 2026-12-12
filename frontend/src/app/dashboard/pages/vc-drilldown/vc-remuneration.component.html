@@ -13,6 +13,63 @@
   <p class="notice">Remuneration records are not available for {{ year() }} — figures show 0.</p>
 }
 
+<section class="spend" aria-label="Expenditure overview">
+  <header class="spend__head">
+    <div>
+      <h3 class="spend__title">Expenditure Overview</h3>
+      <p class="spend__sub">
+        Copy rem only · UG × ₹{{ expenditure()?.ugRate || 20 }} + PG × ₹{{ expenditure()?.pgRate || 25 }} · DA/TA
+        not in this phase
+      </p>
+    </div>
+  </header>
+
+  <div class="spend__strip" [class.spend__strip--busy]="loading()">
+    @for (k of expenditureKpis(); track k.label) {
+      <div class="spend__stat spend__stat--{{ k.tone }}">
+        <span class="spend__label">{{ k.label }}</span>
+        <strong class="spend__value">{{ k.value }}</strong>
+        <span class="spend__hint">{{ k.hint }}</span>
+      </div>
+    }
+  </div>
+
+  <div class="spend__charts">
+    <article class="spend__card">
+      <h4>Budget vs Actual</h4>
+      @if (loading()) {
+        <div class="card__loading">Loading…</div>
+      } @else {
+        <div class="spend__plot" [appEchart]="budgetVsActualOptions()"></div>
+      }
+    </article>
+    <article class="spend__card">
+      <h4>Actual vs Paid vs Pending</h4>
+      @if (loading()) {
+        <div class="card__loading">Loading…</div>
+      } @else {
+        <div class="spend__plot" [appEchart]="cashflowOptions()"></div>
+      }
+    </article>
+    <article class="spend__card">
+      <h4>Budget Utilization</h4>
+      @if (loading()) {
+        <div class="card__loading">Loading…</div>
+      } @else {
+        <div class="spend__plot" [appEchart]="utilizationOptions()"></div>
+      }
+    </article>
+    <article class="spend__card">
+      <h4>UG vs PG (actual spend)</h4>
+      @if (loading()) {
+        <div class="card__loading">Loading…</div>
+      } @else {
+        <div class="spend__plot" [appEchart]="ugPgSpendOptions()"></div>
+      }
+    </article>
+  </div>
+</section>
+
 <div class="rem-strip" [class.rem-strip--busy]="loading()" aria-label="Remuneration summary">
   @for (k of kpis(); track k.label) {
     <div class="rem-stat rem-stat--{{ k.tone }}" [class.rem-stat--focus]="k.focus">

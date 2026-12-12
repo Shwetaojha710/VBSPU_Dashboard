@@ -54,18 +54,25 @@ export class EchartDirective implements OnDestroy {
     this.chart = null;
   }
 
-  /** For pie/donut charts with a center title, recount visible (legend-on) slices. */
+  /**
+   * For pie/donut charts whose center title is a countable total, recount visible slices.
+   * Skip percentage / utilization titles (e.g. "29.9%") so legend toggles don't overwrite them.
+   */
   private syncPieCenterTotal(selected: Record<string, boolean> | undefined): void {
     if (!this.chart || !selected) return;
     const opt = this.chart.getOption() as {
-      title?: { text?: string } | { text?: string }[];
+      title?: { text?: string; subtext?: string } | { text?: string; subtext?: string }[];
       series?: Array<{ type?: string; data?: unknown[] }> | { type?: string; data?: unknown[] };
     };
     const seriesList = Array.isArray(opt.series) ? opt.series : opt.series ? [opt.series] : [];
     const pie = seriesList.find((s) => s?.type === 'pie');
     if (!pie) return;
     const titles = Array.isArray(opt.title) ? opt.title : opt.title ? [opt.title] : [];
-    if (!titles.length || titles[0]?.text == null) return;
+    const title = titles[0];
+    if (!title || title.text == null) return;
+    const text = String(title.text);
+    const sub = String(title.subtext ?? '').toLowerCase();
+    if (text.includes('%') || sub.includes('utiliz')) return;
 
     let sum = 0;
     for (const item of pie.data || []) {

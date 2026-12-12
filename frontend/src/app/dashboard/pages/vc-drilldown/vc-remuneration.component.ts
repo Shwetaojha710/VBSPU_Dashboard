@@ -24,6 +24,27 @@ interface SubjectRow {
   }[];
 }
 
+interface ExpenditureOverview {
+  ugRate: number;
+  pgRate: number;
+  copies: { codedUg: number; codedPg: number; evaluatedUg: number; evaluatedPg: number };
+  totalBudget: number;
+  actualExpenditure: number;
+  totalPaid: number;
+  pendingPayment: number;
+  budgetBalance: number;
+  utilizationPct: number;
+  breakdown: {
+    budgetUg: number;
+    budgetPg: number;
+    actualUg: number;
+    actualPg: number;
+    paidUg: number;
+    paidPg: number;
+  };
+  notes?: { budgetSource?: string; actualSource?: string; paidSource?: string };
+}
+
 interface RemunerationResponse {
   year: string;
   available: boolean;
@@ -47,6 +68,7 @@ interface RemunerationResponse {
     twf: number;
     netAmount: number;
   };
+  expenditure?: ExpenditureOverview;
   subjects: SubjectRow[];
   natures: { name: string; value: number }[];
   days: { date: string; examiners: number; netAmount: number; netCum: number }[];
@@ -76,6 +98,216 @@ export class VcRemunerationComponent {
 
   protected readonly fmt = fmt;
   protected readonly rupees = rupees;
+
+  protected readonly expenditure = computed(() => this.data()?.expenditure ?? null);
+
+  protected readonly expenditureKpis = computed(() => {
+    const e = this.expenditure();
+    const c = e?.copies;
+    return [
+      {
+        label: 'Total Budget',
+        value: rupees(e?.totalBudget ?? 0),
+        hint: `Coded ${fmt((c?.codedUg ?? 0) + (c?.codedPg ?? 0))} × rates`,
+        tone: 'blue'
+      },
+      {
+        label: 'Actual Expenditure',
+        value: rupees(e?.actualExpenditure ?? 0),
+        hint: `Eval ${fmt((c?.evaluatedUg ?? 0) + (c?.evaluatedPg ?? 0))} · UG/PG rates`,
+        tone: 'violet'
+      },
+      {
+        label: 'Total Paid',
+        value: rupees(e?.totalPaid ?? 0),
+        hint: 'Payment-list copy rem.',
+        tone: 'green'
+      },
+      {
+        label: 'Pending Payment',
+        value: rupees(e?.pendingPayment ?? 0),
+        hint: 'Actual − Paid',
+        tone: 'amber'
+      },
+      {
+        label: 'Budget Balance',
+        value: rupees(e?.budgetBalance ?? 0),
+        hint: 'Budget − Actual',
+        tone: 'teal'
+      },
+      {
+        label: 'Budget Utilization',
+        value: `${e?.utilizationPct ?? 0}%`,
+        hint: 'Actual ÷ Budget',
+        tone: 'indigo'
+      }
+    ];
+  });
+
+  /** Budget vs Actual Expenditure */
+  protected readonly budgetVsActualOptions = computed((): EChartsOption => {
+    const e = this.expenditure();
+    const items = [
+      { name: 'Budget', value: e?.totalBudget ?? 0, color: '#1f4b7a' },
+      { name: 'Actual', value: e?.actualExpenditure ?? 0, color: '#6d28d9' }
+    ];
+    return {
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        formatter: (p: any) => `${p[0]?.name}<br/><b>${rupees(p[0]?.value ?? 0)}</b>`
+      },
+      grid: { left: 64, right: 56, top: 12, bottom: 28, containLabel: true },
+      xAxis: {
+        type: 'value',
+        axisLabel: { fontSize: 10, formatter: (v: number) => shortIndian(v) }
+      },
+      yAxis: {
+        type: 'category',
+        inverse: true,
+        axisLabel: { fontSize: 11, color: '#475467' },
+        data: items.map((i) => i.name)
+      },
+      series: [
+        {
+          type: 'bar',
+          barMaxWidth: 22,
+          data: items.map((i) => ({ value: i.value, itemStyle: { color: i.color, borderRadius: [0, 4, 4, 0] } })),
+          label: {
+            show: true,
+            position: 'insideRight',
+            distance: 6,
+            color: '#fff',
+            fontSize: 10,
+            fontWeight: 600,
+            formatter: (p: any) => `₹ ${shortIndian(p.value)}`
+          }
+        }
+      ]
+    };
+  });
+
+  /** Actual vs Paid vs Pending */
+  protected readonly cashflowOptions = computed((): EChartsOption => {
+    const e = this.expenditure();
+    const items = [
+      { name: 'Actual', value: e?.actualExpenditure ?? 0, color: '#6d28d9' },
+      { name: 'Paid', value: e?.totalPaid ?? 0, color: '#16a34a' },
+      { name: 'Pending', value: e?.pendingPayment ?? 0, color: '#d97706' }
+    ];
+    return {
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        formatter: (p: any) => `${p[0]?.name}<br/><b>${rupees(p[0]?.value ?? 0)}</b>`
+      },
+      grid: { left: 64, right: 56, top: 12, bottom: 28, containLabel: true },
+      xAxis: {
+        type: 'value',
+        axisLabel: { fontSize: 10, formatter: (v: number) => shortIndian(v) }
+      },
+      yAxis: {
+        type: 'category',
+        inverse: true,
+        axisLabel: { fontSize: 11, color: '#475467' },
+        data: items.map((i) => i.name)
+      },
+      series: [
+        {
+          type: 'bar',
+          barMaxWidth: 22,
+          data: items.map((i) => ({ value: i.value, itemStyle: { color: i.color, borderRadius: [0, 4, 4, 0] } })),
+          label: {
+            show: true,
+            position: 'insideRight',
+            distance: 6,
+            color: '#fff',
+            fontSize: 10,
+            fontWeight: 600,
+            formatter: (p: any) => `₹ ${shortIndian(p.value)}`
+          }
+        }
+      ]
+    };
+  });
+
+  /** Budget utilization donut */
+  protected readonly utilizationOptions = computed((): EChartsOption => {
+    const e = this.expenditure();
+    const used = Math.max(0, e?.actualExpenditure ?? 0);
+    const balance = Math.max(0, e?.budgetBalance ?? 0);
+    const pctVal = e?.utilizationPct ?? 0;
+    return {
+      color: ['#6d28d9', '#cbd5e1'],
+      tooltip: {
+        trigger: 'item',
+        formatter: (p: any) => `${p.name}<br/><b>${rupees(p.value)}</b> (${p.percent}%)`
+      },
+      legend: {
+        bottom: 0,
+        itemWidth: 8,
+        itemHeight: 8,
+        textStyle: { fontSize: 10 },
+        data: ['Spent', 'Balance']
+      },
+      title: {
+        text: `${pctVal}%`,
+        subtext: 'Utilized',
+        left: 'center',
+        top: '34%',
+        textStyle: { fontSize: 22, fontWeight: 700, color: '#1d2939' },
+        subtextStyle: { fontSize: 11, color: '#667085' }
+      },
+      series: [
+        {
+          type: 'pie',
+          radius: ['50%', '70%'],
+          center: ['50%', '42%'],
+          label: { show: false },
+          data: [
+            { name: 'Spent', value: used },
+            { name: 'Balance', value: balance }
+          ]
+        }
+      ]
+    };
+  });
+
+  /** Live UG vs PG actual expenditure (evaluated × rates) */
+  protected readonly ugPgSpendOptions = computed((): EChartsOption => {
+    const b = this.expenditure()?.breakdown;
+    const ug = b?.actualUg ?? 0;
+    const pg = b?.actualPg ?? 0;
+    const total = ug + pg;
+    return {
+      color: ['#2563eb', '#6d28d9'],
+      tooltip: {
+        trigger: 'item',
+        formatter: (p: any) => `${p.name}<br/><b>${rupees(p.value)}</b> (${p.percent}%)`
+      },
+      legend: { bottom: 0, itemWidth: 8, itemHeight: 8, textStyle: { fontSize: 10 } },
+      title: {
+        text: rupees(total),
+        subtext: 'Actual (UG+PG)',
+        left: 'center',
+        top: '36%',
+        textStyle: { fontSize: 16, fontWeight: 700, color: '#1d2939' },
+        subtextStyle: { fontSize: 11, color: '#667085' }
+      },
+      series: [
+        {
+          type: 'pie',
+          radius: ['48%', '70%'],
+          center: ['50%', '44%'],
+          label: { show: false },
+          data: [
+            { name: `UG × ₹${this.expenditure()?.ugRate ?? 20}`, value: ug },
+            { name: `PG × ₹${this.expenditure()?.pgRate ?? 25}`, value: pg }
+          ]
+        }
+      ]
+    };
+  });
 
   /** Estimate from approved bills: UG rem + PG rem + DA + TA + paper setter. */
   protected readonly estimate = computed(() => {
