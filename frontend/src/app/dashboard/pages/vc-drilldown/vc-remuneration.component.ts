@@ -83,6 +83,8 @@ interface RemunerationResponse {
   days: { date: string; examiners: number; netAmount: number; netCum: number }[];
 }
 
+type SpendFocus = 'budget' | 'actual' | 'paid' | 'pending' | 'balance' | 'util';
+
 const TOP_SUBJECTS = 15;
 const STATUS_COLORS: Record<string, string> = { S: '#f59e0b', A: '#16a34a', D: '#dc2626', C: '#94a3b8' };
 
@@ -109,15 +111,13 @@ export class VcRemunerationComponent {
   protected readonly rupees = rupees;
 
   protected readonly expenditure = computed(() => this.data()?.expenditure ?? null);
-  /** Click Total Budget → show Exam Schedule UG/PG split. */
-  protected readonly budgetDetailOpen = signal(false);
+  /** Which expenditure KPI detail panel is open. */
+  protected readonly spendFocus = signal<SpendFocus | null>(null);
 
   protected readonly expenditureKpis = computed(() => {
     const e = this.expenditure();
     const c = e?.copies;
     const b = e?.breakdown;
-    const ugRate = e?.ugRate ?? 20;
-    const pgRate = e?.pgRate ?? 25;
     const scheduleUg = c?.scheduleUg ?? c?.codedUg ?? 0;
     const schedulePg = c?.schedulePg ?? c?.codedPg ?? 0;
     const paidCopy = e?.totalPaid ?? 0;
@@ -125,95 +125,243 @@ export class VcRemunerationComponent {
     const allowGap = Math.max(0, roundMoney(gross - paidCopy));
     return [
       {
-        key: 'budget',
+        key: 'budget' as const,
         label: 'Total Budget',
         value: rupees(e?.totalBudget ?? 0),
-        hint: `UG ${fmt(scheduleUg)} · PG ${fmt(schedulePg)} · tap for chart`,
-        tone: 'blue',
-        clickable: true
+        hint: `UG ${fmt(scheduleUg)} · PG ${fmt(schedulePg)}`,
+        tone: 'blue'
       },
       {
-        key: 'actual',
+        key: 'actual' as const,
         label: 'Actual Expenditure',
         value: rupees(e?.actualExpenditure ?? 0),
         hint: `UG ${rupees(b?.actualUg ?? 0)} · PG ${rupees(b?.actualPg ?? 0)}`,
-        tone: 'violet',
-        clickable: false
+        tone: 'violet'
       },
       {
-        key: 'paid',
+        key: 'paid' as const,
         label: 'Total Paid',
         value: rupees(paidCopy),
         hint: `Copy rem · +DA/TA in Gross ₹ ${fmt(allowGap)}`,
-        tone: 'green',
-        clickable: false
+        tone: 'green'
       },
       {
-        key: 'pending',
+        key: 'pending' as const,
         label: 'Pending Payment',
         value: rupees(e?.pendingPayment ?? 0),
         hint: 'Actual − Paid',
-        tone: 'amber',
-        clickable: false
+        tone: 'amber'
       },
       {
-        key: 'balance',
+        key: 'balance' as const,
         label: 'Budget Balance',
         value: rupees(e?.budgetBalance ?? 0),
         hint: 'Budget − Actual',
-        tone: 'teal',
-        clickable: false
+        tone: 'teal'
       },
       {
-        key: 'util',
+        key: 'util' as const,
         label: 'Budget Utilization',
         value: `${e?.utilizationPct ?? 0}%`,
         hint: 'Actual ÷ Budget',
-        tone: 'indigo',
-        clickable: false
+        tone: 'indigo'
       }
     ];
   });
 
-  protected readonly budgetDetail = computed(() => {
+  /** Detail panel model for the focused KPI (pills + charts). */
+  protected readonly spendDetail = computed(() => {
+    const focus = this.spendFocus();
     const e = this.expenditure();
     const c = e?.copies;
     const b = e?.breakdown;
     const ugRate = e?.ugRate ?? 20;
     const pgRate = e?.pgRate ?? 25;
-    const ugCopies = c?.scheduleUg ?? c?.codedUg ?? 0;
-    const pgCopies = c?.schedulePg ?? c?.codedPg ?? 0;
+    const scheduleUg = c?.scheduleUg ?? c?.codedUg ?? 0;
+    const schedulePg = c?.schedulePg ?? c?.codedPg ?? 0;
+    const evalUg = c?.evaluatedUg ?? 0;
+    const evalPg = c?.evaluatedPg ?? 0;
+    const paidUg = b?.paidUg ?? 0;
+    const paidPg = b?.paidPg ?? 0;
+    const gross = this.data()?.kpis?.grossAmount ?? 0;
+    const allowGap = Math.max(0, roundMoney(gross - (e?.totalPaid ?? 0)));
+    const examDates = c?.examDatesTotal ?? 0;
+
+    if (!focus) return null;
+
+    if (focus === 'budget') {
+      return {
+        title: 'Total Budget · UG vs PG',
+        sub: `Exam Schedule · All dates${examDates ? ` (${examDates})` : ''} · 0-copy papers excluded`,
+        pills: [
+          { kicker: `UG · × ₹${ugRate}`, amount: b?.budgetUg ?? 0, meta: `${fmt(scheduleUg)} copies`, tone: 'ug' as const },
+          { kicker: `PG · × ₹${pgRate}`, amount: b?.budgetPg ?? 0, meta: `${fmt(schedulePg)} copies`, tone: 'pg' as const },
+          { kicker: 'Total Budget', amount: e?.totalBudget ?? 0, meta: 'UG + PG', tone: 'total' as const }
+        ],
+        bar: [
+          { name: 'UG', value: b?.budgetUg ?? 0, color: '#2563eb' },
+          { name: 'PG', value: b?.budgetPg ?? 0, color: '#6d28d9' }
+        ],
+        pie: [
+          { name: 'UG', value: b?.budgetUg ?? 0 },
+          { name: 'PG', value: b?.budgetPg ?? 0 }
+        ],
+        pieCenter: rupees(e?.totalBudget ?? 0),
+        pieSub: 'Budget',
+        pieColors: ['#2563eb', '#6d28d9']
+      };
+    }
+
+    if (focus === 'actual') {
+      return {
+        title: 'Actual Expenditure · UG vs PG',
+        sub: `Evaluated copies × rates · UG × ₹${ugRate} + PG × ₹${pgRate}`,
+        pills: [
+          { kicker: `UG · × ₹${ugRate}`, amount: b?.actualUg ?? 0, meta: `${fmt(evalUg)} copies`, tone: 'ug' as const },
+          { kicker: `PG · × ₹${pgRate}`, amount: b?.actualPg ?? 0, meta: `${fmt(evalPg)} copies`, tone: 'pg' as const },
+          { kicker: 'Actual Expenditure', amount: e?.actualExpenditure ?? 0, meta: 'UG + PG', tone: 'total' as const }
+        ],
+        bar: [
+          { name: 'UG', value: b?.actualUg ?? 0, color: '#2563eb' },
+          { name: 'PG', value: b?.actualPg ?? 0, color: '#6d28d9' }
+        ],
+        pie: [
+          { name: 'UG', value: b?.actualUg ?? 0 },
+          { name: 'PG', value: b?.actualPg ?? 0 }
+        ],
+        pieCenter: rupees(e?.actualExpenditure ?? 0),
+        pieSub: 'Actual',
+        pieColors: ['#2563eb', '#6d28d9']
+      };
+    }
+
+    if (focus === 'paid') {
+      return {
+        title: 'Total Paid · Copy rem UG vs PG',
+        sub: `Payment list copy rem only · Gross also has DA/TA ₹ ${fmt(allowGap)}`,
+        pills: [
+          { kicker: 'Paid UG', amount: paidUg, meta: 'Remuneration UG', tone: 'ug' as const },
+          { kicker: 'Paid PG', amount: paidPg, meta: 'Remuneration PG', tone: 'pg' as const },
+          { kicker: 'Total Paid', amount: e?.totalPaid ?? 0, meta: 'Copy rem', tone: 'total' as const }
+        ],
+        bar: [
+          { name: 'Paid UG', value: paidUg, color: '#2563eb' },
+          { name: 'Paid PG', value: paidPg, color: '#6d28d9' },
+          { name: 'DA+TA in Gross', value: allowGap, color: '#ea580c' }
+        ],
+        pie: [
+          { name: 'Paid UG', value: paidUg },
+          { name: 'Paid PG', value: paidPg }
+        ],
+        pieCenter: rupees(e?.totalPaid ?? 0),
+        pieSub: 'Paid',
+        pieColors: ['#2563eb', '#6d28d9']
+      };
+    }
+
+    if (focus === 'pending') {
+      return {
+        title: 'Pending Payment',
+        sub: 'Pending = Actual Expenditure − Total Paid (copy rem)',
+        pills: [
+          { kicker: 'Actual', amount: e?.actualExpenditure ?? 0, meta: 'Evaluated × rates', tone: 'ug' as const },
+          { kicker: 'Paid', amount: e?.totalPaid ?? 0, meta: 'Copy rem', tone: 'pg' as const },
+          { kicker: 'Pending', amount: e?.pendingPayment ?? 0, meta: 'Actual − Paid', tone: 'total' as const }
+        ],
+        bar: [
+          { name: 'Actual', value: e?.actualExpenditure ?? 0, color: '#6d28d9' },
+          { name: 'Paid', value: e?.totalPaid ?? 0, color: '#16a34a' },
+          { name: 'Pending', value: e?.pendingPayment ?? 0, color: '#d97706' }
+        ],
+        pie: [
+          { name: 'Paid', value: e?.totalPaid ?? 0 },
+          { name: 'Pending', value: e?.pendingPayment ?? 0 }
+        ],
+        pieCenter: rupees(e?.actualExpenditure ?? 0),
+        pieSub: 'Of Actual',
+        pieColors: ['#16a34a', '#d97706']
+      };
+    }
+
+    if (focus === 'balance') {
+      return {
+        title: 'Budget Balance',
+        sub: 'Balance = Total Budget − Actual Expenditure',
+        pills: [
+          { kicker: 'Budget', amount: e?.totalBudget ?? 0, meta: 'Exam Schedule', tone: 'ug' as const },
+          { kicker: 'Actual', amount: e?.actualExpenditure ?? 0, meta: 'Evaluated', tone: 'pg' as const },
+          { kicker: 'Balance', amount: e?.budgetBalance ?? 0, meta: 'Budget − Actual', tone: 'total' as const }
+        ],
+        bar: [
+          { name: 'Budget', value: e?.totalBudget ?? 0, color: '#1f4b7a' },
+          { name: 'Actual', value: e?.actualExpenditure ?? 0, color: '#6d28d9' },
+          { name: 'Balance', value: Math.max(0, e?.budgetBalance ?? 0), color: '#0f766e' }
+        ],
+        pie: [
+          { name: 'Spent', value: Math.max(0, e?.actualExpenditure ?? 0) },
+          { name: 'Balance', value: Math.max(0, e?.budgetBalance ?? 0) }
+        ],
+        pieCenter: rupees(e?.budgetBalance ?? 0),
+        pieSub: 'Balance',
+        pieColors: ['#6d28d9', '#0f766e']
+      };
+    }
+
+    // util
     return {
-      ugRate,
-      pgRate,
-      ugCopies,
-      pgCopies,
-      ugAmount: b?.budgetUg ?? ugCopies * ugRate,
-      pgAmount: b?.budgetPg ?? pgCopies * pgRate,
-      total: e?.totalBudget ?? 0,
-      examDates: c?.examDatesTotal ?? 0
+      title: 'Budget Utilization',
+      sub: `Utilized ${e?.utilizationPct ?? 0}% · Actual ÷ Budget`,
+      pills: [
+        { kicker: 'Budget', amount: e?.totalBudget ?? 0, meta: '100%', tone: 'ug' as const },
+        { kicker: 'Spent (Actual)', amount: e?.actualExpenditure ?? 0, meta: `${e?.utilizationPct ?? 0}%`, tone: 'pg' as const },
+        { kicker: 'Remaining', amount: Math.max(0, e?.budgetBalance ?? 0), meta: `${Math.max(0, roundMoney(100 - (e?.utilizationPct ?? 0)))}%`, tone: 'total' as const }
+      ],
+      bar: [
+        { name: 'Budget', value: e?.totalBudget ?? 0, color: '#1f4b7a' },
+        { name: 'Spent', value: e?.actualExpenditure ?? 0, color: '#6d28d9' },
+        { name: 'Remaining', value: Math.max(0, e?.budgetBalance ?? 0), color: '#94a3b8' }
+      ],
+      pie: [
+        { name: 'Spent', value: Math.max(0, e?.actualExpenditure ?? 0) },
+        { name: 'Remaining', value: Math.max(0, e?.budgetBalance ?? 0) }
+      ],
+      pieCenter: `${e?.utilizationPct ?? 0}%`,
+      pieSub: 'Utilized',
+      pieColors: ['#6d28d9', '#cbd5e1']
     };
   });
 
-  /** Pie chart — Total Budget UG vs PG amount share. */
-  protected readonly budgetUgPgPieOptions = computed((): EChartsOption => {
-    const d = this.budgetDetail();
+  protected readonly spendDetailBarOptions = computed((): EChartsOption => {
+    const d = this.spendDetail();
+    return spendBarOptions(d?.bar ?? [{ name: '—', value: 0, color: '#94a3b8' }]);
+  });
+
+  protected readonly spendDetailPieOptions = computed((): EChartsOption => {
+    const d = this.spendDetail();
+    const pie = d?.pie ?? [];
     return {
-      color: ['#2563eb', '#6d28d9'],
+      color: d?.pieColors ?? ['#2563eb', '#6d28d9'],
       tooltip: {
         trigger: 'item',
-        formatter: (p: any) => `${p.name}<br/><b>${rupees(p.value)}</b> (${p.percent}%)`
+        formatter: (p: any) => {
+          const val = typeof p.value === 'number' && p.name !== 'Spent' && !String(d?.pieCenter || '').includes('%')
+            ? rupees(p.value)
+            : typeof p.value === 'number'
+              ? rupees(p.value)
+              : p.value;
+          return `${p.name}<br/><b>${val}</b> (${p.percent}%)`;
+        }
       },
       legend: {
         bottom: 2,
         itemWidth: 8,
         itemHeight: 8,
         textStyle: { fontSize: 11 },
-        data: ['UG', 'PG']
+        data: pie.map((p) => p.name)
       },
       title: {
-        text: rupees(d.total),
-        subtext: 'Budget',
+        text: d?.pieCenter ?? '—',
+        subtext: d?.pieSub ?? '',
         left: 'center',
         top: '36%',
         textStyle: { fontSize: 15, fontWeight: 700, color: '#1d2939' },
@@ -231,27 +379,18 @@ export class VcRemunerationComponent {
             fontWeight: 600,
             color: '#344054'
           },
-          data: [
-            { name: 'UG', value: d.ugAmount },
-            { name: 'PG', value: d.pgAmount }
-          ]
+          data: pie
         }
       ]
     };
   });
 
-  /** Bar graph — UG / PG amounts only (cleaner scale). */
-  protected readonly budgetUgPgBarOptions = computed((): EChartsOption => {
-    const d = this.budgetDetail();
-    return spendBarOptions([
-      { name: 'UG', value: d.ugAmount, color: '#2563eb' },
-      { name: 'PG', value: d.pgAmount, color: '#6d28d9' }
-    ]);
-  });
+  protected onSpendKpiClick(key: SpendFocus): void {
+    this.spendFocus.update((cur) => (cur === key ? null : key));
+  }
 
-  protected onSpendKpiClick(key: string): void {
-    if (key !== 'budget') return;
-    this.budgetDetailOpen.update((open) => !open);
+  protected closeSpendDetail(): void {
+    this.spendFocus.set(null);
   }
 
   /** Budget vs Actual Expenditure */
@@ -592,7 +731,7 @@ export class VcRemunerationComponent {
     this.loading.set(true);
     this.error.set('');
     this.subject.set(null);
-    this.budgetDetailOpen.set(false);
+    this.spendFocus.set(null);
     this.sub = this.http
       .get<RemunerationResponse>(`${environment.apiUrl}/dashboard/vc-remuneration`, { params: new HttpParams().set('year', year) })
       .subscribe({
