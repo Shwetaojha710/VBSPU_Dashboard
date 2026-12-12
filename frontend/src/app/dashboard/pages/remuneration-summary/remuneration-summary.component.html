@@ -34,25 +34,6 @@
     </div>
   </div>
 
-  <div class="kpis">
-    <article class="kpi">
-      <span class="kpi__label">Approved Examiners</span>
-      <strong class="kpi__value">{{ filteredSummary().approvedExaminers | number }}</strong>
-    </article>
-    <article class="kpi">
-      <span class="kpi__label">Gross Amount (Rs)</span>
-      <strong class="kpi__value">{{ filteredSummary().grossAmount | number: '1.2-2' }}</strong>
-    </article>
-    <article class="kpi">
-      <span class="kpi__label">TDS (Rs)</span>
-      <strong class="kpi__value">{{ filteredSummary().tds | number: '1.2-2' }}</strong>
-    </article>
-    <article class="kpi">
-      <span class="kpi__label">Net Amount (Rs)</span>
-      <strong class="kpi__value">{{ filteredSummary().netAmount | number: '1.2-2' }}</strong>
-    </article>
-  </div>
-
   @if (view() === 'summary' || view() === 'approval') {
     <section class="spend" aria-label="Expenditure overview">
       <header class="spend__head">

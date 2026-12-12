@@ -743,7 +743,7 @@ export class RemunerationSummaryComponent implements OnInit {
       case 'bank-payment':
         return 'Bank payment list of approved remuneration';
       default:
-        return 'Examiner wise approved remuneration — same columns as portal PDF';
+        return 'Approved examiner payments and evaluation expenditure overview';
     }
   });
 
