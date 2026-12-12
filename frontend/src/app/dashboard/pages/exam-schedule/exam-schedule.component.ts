@@ -103,9 +103,17 @@ export class ExamScheduleComponent implements OnInit {
   protected readonly visibleTotal = computed(() => this.filteredRows().length);
   protected readonly visibleUg = computed(() => this.filteredRows().filter((r) => r.level === 'UG').length);
   protected readonly visiblePg = computed(() => this.filteredRows().filter((r) => r.level === 'PG').length);
-  protected readonly visibleStudents = computed(() =>
-    this.filteredRows().reduce((sum, r) => sum + (Number(r.totalStudents) || 0), 0)
+  protected readonly visibleUgCopies = computed(() =>
+    this.filteredRows()
+      .filter((r) => String(r.level).toUpperCase() === 'UG')
+      .reduce((sum, r) => sum + (Number(r.totalStudents) || 0), 0)
   );
+  protected readonly visiblePgCopies = computed(() =>
+    this.filteredRows()
+      .filter((r) => String(r.level).toUpperCase() === 'PG')
+      .reduce((sum, r) => sum + (Number(r.totalStudents) || 0), 0)
+  );
+  protected readonly visibleStudents = computed(() => this.visibleUgCopies() + this.visiblePgCopies());
 
   protected readonly effectivePageSize = computed(() => {
     const size = this.pageSize();

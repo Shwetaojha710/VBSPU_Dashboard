@@ -42,8 +42,11 @@
       <strong class="stat__value">{{ visiblePg() | number }}</strong>
     </div>
     <div class="stat stat--students">
-      <span class="stat__label">Total copies aaye</span>
+      <span class="stat__label">Total Copies</span>
       <strong class="stat__value">{{ visibleStudents() | number }}</strong>
+      <span class="stat__hint">
+        UG {{ visibleUgCopies() | number }} · PG {{ visiblePgCopies() | number }}
+      </span>
     </div>
   </div>
 
