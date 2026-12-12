@@ -5,6 +5,10 @@ const {
   loadPortalSubjectNatureFilters,
   loadEvaluatorSubjectMap,
 } = require('./remuneration-filters');
+const {
+  emptyExpenditure,
+  buildExpenditureOverview,
+} = require('./remuneration-expenditure.service');
 
 /**
  * Remuneration Summary (PU_2027) — approved remuneration records.
@@ -214,11 +218,16 @@ const getReport = async (filters = {}) => {
     }
 
     const summary = buildSummary(rows);
+    const expenditure =
+      view === 'summary'
+        ? await buildExpenditureOverview({ year: '2027', paidRows: rows })
+        : emptyExpenditure();
     return {
       view: view === 'bank-payment' ? 'bank-payment' : 'summary',
       filters: { subject, nature, examinerCode, approvedFrom: fromDate, approvedTo: toDate },
       summary,
       rows,
+      expenditure,
       emptyMessage: 'No approved record found.',
     };
   }
@@ -306,11 +315,27 @@ const getReport = async (filters = {}) => {
     view === 'approval' ? rows.filter((r) => r.status === 'A') : summaryRows.filter((r) => r.status === 'A')
   );
 
+  // Approval view: paid totals from completed payment list (not pending bills).
+  let expenditure = emptyExpenditure();
+  if (view === 'approval') {
+    const paidRows = await loadPaymentList(pool, { fromDate, toDate, evaluatorCode: examinerCode });
+    const paidEnriched = paidRows.map((r) => {
+      const extra = reportMap.get(String(r.evlCode || '').toUpperCase());
+      return {
+        ...r,
+        remunerationUg: extra?.remunerationUg || 0,
+        remunerationPg: extra?.remunerationPg || 0,
+      };
+    });
+    expenditure = await buildExpenditureOverview({ year: '2027', paidRows: paidEnriched });
+  }
+
   return {
     view,
     filters: { subject, nature, examinerCode, approvedFrom: fromDate, approvedTo: toDate },
     summary,
     rows,
+    expenditure,
     emptyMessage:
       view === 'approval'
         ? 'No approval records found.'

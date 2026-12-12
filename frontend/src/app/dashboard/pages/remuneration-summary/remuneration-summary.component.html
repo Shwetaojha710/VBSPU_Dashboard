@@ -54,6 +54,28 @@
   </div>
 
   @if (view() === 'summary' || view() === 'approval') {
+    <section class="spend" aria-label="Evaluation expenditure overview">
+      <header class="spend__head">
+        <div>
+          <h2 class="spend__title">Evaluation Expenditure Overview</h2>
+          <p class="spend__sub">
+            Copy rem · UG × ₹{{ expenditure()?.ugRate || 20 }} + PG × ₹{{ expenditure()?.pgRate || 25 }} · Balance ₹
+            {{ (expenditure()?.budgetBalance || 0) | number: '1.0-0' }} · Utilized
+            {{ expenditure()?.utilizationPct || 0 }}%
+          </p>
+        </div>
+      </header>
+      <div class="spend__strip">
+        @for (k of expenditureKpis(); track k.label) {
+          <div class="spend__cell spend__cell--{{ k.tone }}">
+            <span class="spend__label">{{ k.label }}</span>
+            <strong class="spend__value">₹ {{ k.value | number: '1.0-0' }}</strong>
+            <span class="spend__hint">{{ k.hint }}</span>
+          </div>
+        }
+      </div>
+    </section>
+
     <section class="estimate" aria-label="Estimated remuneration from copies">
       <header class="estimate__head">
         <div class="estimate__titles">
@@ -109,7 +131,7 @@
           <div class="estimate__plot" [appEchart]="estimateSplitOptions()"></div>
         </div>
         <div class="estimate__chart">
-          <h3>Estimate vs actual</h3>
+          <h3>Budget · Actual · Paid · Pending</h3>
           <div class="estimate__plot" [appEchart]="estimateCompareOptions()"></div>
         </div>
       </div>

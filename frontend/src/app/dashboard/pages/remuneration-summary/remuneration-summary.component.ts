@@ -70,10 +70,23 @@ interface SummaryRow {
   createdBy?: string | null;
 }
 
+interface ExpenditureOverview {
+  ugRate: number;
+  pgRate: number;
+  copies: { codedUg: number; codedPg: number; evaluatedUg: number; evaluatedPg: number };
+  totalBudget: number;
+  actualExpenditure: number;
+  totalPaid: number;
+  pendingPayment: number;
+  budgetBalance: number;
+  utilizationPct: number;
+}
+
 interface ReportResponse {
   view: SummaryView;
   summary: SummaryKpis;
   rows: SummaryRow[];
+  expenditure?: ExpenditureOverview;
   emptyMessage?: string;
 }
 
@@ -115,6 +128,7 @@ export class RemunerationSummaryComponent implements OnInit {
     tds: 0,
     netAmount: 0
   });
+  protected readonly expenditure = signal<ExpenditureOverview | null>(null);
   protected readonly view = signal<SummaryView>('summary');
   protected readonly emptyMessage = signal('No approved record found.');
   protected readonly loadingFilters = signal(true);
@@ -266,23 +280,55 @@ export class RemunerationSummaryComponent implements OnInit {
     };
   });
 
-  protected readonly estimateCompareOptions = computed((): EChartsOption => {
-    const e = this.estimate();
-    const items = [
-      { name: 'Copy rem.', value: e.copyRem, color: '#2563eb' },
-      { name: 'Allowances', value: e.allowances, color: '#ea580c' },
-      { name: 'Est. gross', value: e.estimatedGross, color: '#6d28d9' },
-      { name: 'Est. net', value: e.estimatedNet, color: '#0f766e' },
-      { name: 'Act. net', value: e.actualNet, color: '#16a34a' }
+  protected readonly expenditureKpis = computed(() => {
+    const e = this.expenditure();
+    const c = e?.copies;
+    return [
+      {
+        label: 'Total Budget',
+        value: e?.totalBudget ?? 0,
+        hint: `Expected · coded ${((c?.codedUg ?? 0) + (c?.codedPg ?? 0)).toLocaleString('en-IN')} × rates`,
+        tone: 'blue'
+      },
+      {
+        label: 'Actual Expenditure',
+        value: e?.actualExpenditure ?? 0,
+        hint: `Evaluated ${((c?.evaluatedUg ?? 0) + (c?.evaluatedPg ?? 0)).toLocaleString('en-IN')} · UG/PG rates`,
+        tone: 'violet'
+      },
+      {
+        label: 'Total Paid',
+        value: e?.totalPaid ?? 0,
+        hint: 'Bank payment list · copy rem.',
+        tone: 'green'
+      },
+      {
+        label: 'Pending Payment',
+        value: e?.pendingPayment ?? 0,
+        hint: 'Actual − Paid',
+        tone: 'amber'
+      }
     ];
+  });
+
+  /** Budget / Actual / Paid / Pending from live evaluation expenditure. */
+  protected readonly estimateCompareOptions = computed((): EChartsOption => {
+    const x = this.expenditure();
+    const items = [
+      { name: 'Total Budget', value: x?.totalBudget ?? 0, color: '#1f4b7a' },
+      { name: 'Actual Expenditure', value: x?.actualExpenditure ?? 0, color: '#6d28d9' },
+      { name: 'Paid Amount', value: x?.totalPaid ?? 0, color: '#16a34a' },
+      { name: 'Pending Payment', value: x?.pendingPayment ?? 0, color: '#d97706' }
+    ];
+    const max = Math.max(...items.map((i) => i.value), 1);
     return {
       tooltip: {
         trigger: 'axis',
         axisPointer: { type: 'shadow' },
         formatter: (p: any) =>
-          `${p[0]?.name}<br/><b>₹ ${Number(p[0]?.value ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>`
+          `${p[0]?.name}<br/><b>₹ ${Number(p[0]?.value ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</b>`
       },
-      grid: { left: 78, right: 72, top: 2, bottom: 2 },
+      grid: { left: 8, right: 12, top: 4, bottom: 8, containLabel: true },
       xAxis: {
         type: 'value',
         splitLine: { lineStyle: { color: '#f2f4f7' } },
@@ -300,22 +346,33 @@ export class RemunerationSummaryComponent implements OnInit {
       yAxis: {
         type: 'category',
         inverse: true,
-        axisLabel: { fontSize: 10, color: '#475467' },
+        axisLabel: { fontSize: 11, fontWeight: 600, color: '#344054' },
         data: items.map((i) => i.name)
       },
       series: [
         {
           type: 'bar',
-          barMaxWidth: 11,
-          data: items.map((i) => ({ value: i.value, itemStyle: { color: i.color, borderRadius: [0, 3, 3, 0] } })),
-          label: {
-            show: true,
-            position: 'right',
-            fontSize: 9,
-            color: '#475467',
-            formatter: (p: any) =>
-              `₹ ${Number(p.value).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`
-          }
+          barMaxWidth: 14,
+          data: items.map((i) => {
+            const tiny = i.value > 0 && i.value / max < 0.15;
+            return {
+              value: i.value,
+              itemStyle: { color: i.color, borderRadius: [0, 3, 3, 0] },
+              label: {
+                show: true,
+                position: tiny ? 'right' : 'insideRight',
+                fontSize: 10,
+                fontWeight: 600,
+                color: tiny ? '#344054' : '#fff',
+                formatter: () => {
+                  const a = Math.abs(i.value);
+                  if (a >= 1e5) return `₹ ${Math.round(i.value / 1e3) / 100}L`;
+                  if (a >= 1e3) return `₹ ${Math.round(i.value / 100) / 10}K`;
+                  return `₹ ${Math.round(i.value)}`;
+                }
+              }
+            };
+          })
         }
       ]
     };
@@ -466,12 +523,14 @@ export class RemunerationSummaryComponent implements OnInit {
         this.summary.set(
           res.summary ?? { approvedExaminers: 0, grossAmount: 0, tds: 0, netAmount: 0 }
         );
+        this.expenditure.set(res.expenditure ?? null);
         this.emptyMessage.set(res.emptyMessage || 'No approved record found.');
         this.loading.set(false);
       },
       error: () => {
         this.rows.set([]);
         this.summary.set({ approvedExaminers: 0, grossAmount: 0, tds: 0, netAmount: 0 });
+        this.expenditure.set(null);
         this.loading.set(false);
         this.error.set('Could not load remuneration summary.');
       }
