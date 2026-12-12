@@ -42,7 +42,6 @@
     <article class="kpi">
       <span class="kpi__label">Gross Amount (Rs)</span>
       <strong class="kpi__value">{{ filteredSummary().grossAmount | number: '1.2-2' }}</strong>
-      <span class="kpi__hint">Copy rem + DA + TA (− TWF)</span>
     </article>
     <article class="kpi">
       <span class="kpi__label">TDS (Rs)</span>
@@ -51,7 +50,6 @@
     <article class="kpi">
       <span class="kpi__label">Net Amount (Rs)</span>
       <strong class="kpi__value">{{ filteredSummary().netAmount | number: '1.2-2' }}</strong>
-      <span class="kpi__hint">Gross − TDS − TWF</span>
     </article>
   </div>
 
