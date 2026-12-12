@@ -145,6 +145,8 @@ function keywordsForNav(label: string, path: string): string[] {
     'top-centre-meeting-wise': [
       'top centres',
       'top center',
+      'major examination centres',
+      'major examination centers',
       'meeting wise',
       'centre meeting',
       'student count',

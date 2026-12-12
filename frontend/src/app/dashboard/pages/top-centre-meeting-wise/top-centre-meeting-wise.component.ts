@@ -334,7 +334,7 @@ export class TopCentreMeetingWiseComponent implements OnInit {
           this.summary.set({ centres: 0, totalStudents: 0, highestMeetingCount: 0 });
           this.searched.set(true);
           this.loading.set(false);
-          this.error.set(err?.error?.message || 'Could not load Top Centres Meeting Wise report.');
+          this.error.set(err?.error?.message || 'Could not load Major Examination Centres report.');
         }
       });
   }

@@ -894,6 +894,15 @@ const getBreakdown = async (filters = {}) => {
     ),
     ${lotScopeCte(level)}`;
   const where = drillWhere(course, subject);
+  // Prefer teacher Name (tName / EVL_NAME) over username / ExaminerCode when ExaminerName is blank.
+  const teacherNameSelect = `COALESCE(
+        NULLIF(LTRIM(RTRIM(AL.ExaminerName)), ''),
+        (SELECT TOP 1 NULLIF(LTRIM(RTRIM(EVL_NAME)), '') FROM dbo.Evaluators WITH (NOLOCK)
+          WHERE LTRIM(RTRIM(EVL_CODE)) = LTRIM(RTRIM(AL.ExaminerCode))),
+        (SELECT TOP 1 NULLIF(LTRIM(RTRIM(tName)), '') FROM dbo.PU_Evaluators_Final WITH (NOLOCK)
+          WHERE LTRIM(RTRIM(uName)) = LTRIM(RTRIM(AL.ExaminerCode))
+          ORDER BY CASE WHEN IsApproved = 1 THEN 0 ELSE 1 END, unqID DESC)
+      )`;
 
   let rows;
   if (course && subject) {
@@ -904,7 +913,8 @@ const getBreakdown = async (filters = {}) => {
         SMC.Copies AS coded,
         CASE WHEN AL.Lot_No IS NOT NULL THEN SMC.Copies ELSE 0 END AS allotted,
         CASE WHEN AL.Received = 1 THEN SMC.Copies ELSE 0 END AS received,
-        AL.ExaminerCode AS evaluatorCode, AL.ExaminerName AS evaluatorName,
+        AL.ExaminerCode AS evaluatorCode,
+        ${teacherNameSelect} AS evaluatorName,
         AL.DateAllot AS dateAllot, AL.DateRece AS dateRece
       FROM SMC
       INNER JOIN LT ON LT.LOT_NO = SMC.LOT_NO

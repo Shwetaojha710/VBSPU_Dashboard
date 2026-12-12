@@ -75,7 +75,7 @@ export const routes: Routes = [
       {
         path: 'top-centre-meeting-wise',
         component: TopCentreMeetingWiseComponent,
-        title: 'Top Centres Meeting Wise – VBSPU Dashboard'
+        title: 'Major Examination Centres – VBSPU Dashboard'
       },
       {
         path: 'remuneration-summary',
