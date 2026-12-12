@@ -147,88 +147,20 @@ export class VcRemunerationComponent {
   /** Budget vs Actual Expenditure */
   protected readonly budgetVsActualOptions = computed((): EChartsOption => {
     const e = this.expenditure();
-    const items = [
+    return spendBarOptions([
       { name: 'Budget', value: e?.totalBudget ?? 0, color: '#1f4b7a' },
       { name: 'Actual', value: e?.actualExpenditure ?? 0, color: '#6d28d9' }
-    ];
-    return {
-      tooltip: {
-        trigger: 'axis',
-        axisPointer: { type: 'shadow' },
-        formatter: (p: any) => `${p[0]?.name}<br/><b>${rupees(p[0]?.value ?? 0)}</b>`
-      },
-      grid: { left: 64, right: 56, top: 12, bottom: 28, containLabel: true },
-      xAxis: {
-        type: 'value',
-        axisLabel: { fontSize: 10, formatter: (v: number) => shortIndian(v) }
-      },
-      yAxis: {
-        type: 'category',
-        inverse: true,
-        axisLabel: { fontSize: 11, color: '#475467' },
-        data: items.map((i) => i.name)
-      },
-      series: [
-        {
-          type: 'bar',
-          barMaxWidth: 22,
-          data: items.map((i) => ({ value: i.value, itemStyle: { color: i.color, borderRadius: [0, 4, 4, 0] } })),
-          label: {
-            show: true,
-            position: 'insideRight',
-            distance: 6,
-            color: '#fff',
-            fontSize: 10,
-            fontWeight: 600,
-            formatter: (p: any) => `₹ ${shortIndian(p.value)}`
-          }
-        }
-      ]
-    };
+    ]);
   });
 
   /** Actual vs Paid vs Pending */
   protected readonly cashflowOptions = computed((): EChartsOption => {
     const e = this.expenditure();
-    const items = [
+    return spendBarOptions([
       { name: 'Actual', value: e?.actualExpenditure ?? 0, color: '#6d28d9' },
       { name: 'Paid', value: e?.totalPaid ?? 0, color: '#16a34a' },
       { name: 'Pending', value: e?.pendingPayment ?? 0, color: '#d97706' }
-    ];
-    return {
-      tooltip: {
-        trigger: 'axis',
-        axisPointer: { type: 'shadow' },
-        formatter: (p: any) => `${p[0]?.name}<br/><b>${rupees(p[0]?.value ?? 0)}</b>`
-      },
-      grid: { left: 64, right: 56, top: 12, bottom: 28, containLabel: true },
-      xAxis: {
-        type: 'value',
-        axisLabel: { fontSize: 10, formatter: (v: number) => shortIndian(v) }
-      },
-      yAxis: {
-        type: 'category',
-        inverse: true,
-        axisLabel: { fontSize: 11, color: '#475467' },
-        data: items.map((i) => i.name)
-      },
-      series: [
-        {
-          type: 'bar',
-          barMaxWidth: 22,
-          data: items.map((i) => ({ value: i.value, itemStyle: { color: i.color, borderRadius: [0, 4, 4, 0] } })),
-          label: {
-            show: true,
-            position: 'insideRight',
-            distance: 6,
-            color: '#fff',
-            fontSize: 10,
-            fontWeight: 600,
-            formatter: (p: any) => `₹ ${shortIndian(p.value)}`
-          }
-        }
-      ]
-    };
+    ]);
   });
 
   /** Budget utilization donut */
@@ -716,4 +648,59 @@ export class VcRemunerationComponent {
 
 function round2(n: number): number {
   return Math.round((Number(n) || 0) * 100) / 100;
+}
+
+/** Horizontal spend bars — room for Y labels; tiny bars get outside labels so text isn't clipped. */
+function spendBarOptions(items: { name: string; value: number; color: string }[]): EChartsOption {
+  const max = Math.max(...items.map((i) => i.value), 1);
+  return {
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      formatter: (p: any) => `${p[0]?.name}<br/><b>${rupees(p[0]?.value ?? 0)}</b>`
+    },
+    grid: { left: 78, right: 64, top: 8, bottom: 24 },
+    xAxis: {
+      type: 'value',
+      splitLine: { lineStyle: { color: '#f2f4f7' } },
+      axisLabel: { fontSize: 10, color: '#98a2b3', formatter: (v: number) => shortIndian(v) }
+    },
+    yAxis: {
+      type: 'category',
+      inverse: true,
+      axisTick: { show: false },
+      axisLine: { show: false },
+      axisLabel: {
+        fontSize: 12,
+        fontWeight: 600,
+        color: '#344054',
+        margin: 10,
+        width: 64,
+        overflow: 'none'
+      },
+      data: items.map((i) => i.name)
+    },
+    series: [
+      {
+        type: 'bar',
+        barMaxWidth: 20,
+        data: items.map((i) => {
+          const tiny = i.value > 0 && i.value / max < 0.15;
+          return {
+            value: i.value,
+            itemStyle: { color: i.color, borderRadius: [0, 4, 4, 0] },
+            label: {
+              show: true,
+              position: tiny ? 'right' : 'insideRight',
+              distance: 6,
+              color: tiny ? '#344054' : '#fff',
+              fontSize: 10,
+              fontWeight: 600,
+              formatter: () => `₹ ${shortIndian(i.value)}`
+            }
+          };
+        })
+      }
+    ]
+  };
 }
