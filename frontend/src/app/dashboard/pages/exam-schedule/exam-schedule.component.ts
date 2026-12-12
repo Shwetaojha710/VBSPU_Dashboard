@@ -70,7 +70,9 @@ export class ExamScheduleComponent implements OnInit {
   protected readonly loading = signal(false);
   protected readonly error = signal('');
   protected readonly page = signal(1);
-  protected readonly pageSize = 40;
+  /** 0 = All rows on one page. */
+  protected readonly pageSize = signal(40);
+  protected readonly pageSizeOptions: Array<number | 'all'> = [25, 40, 50, 100, 'all'];
 
   protected readonly busy = computed(
     () => this.loading() || this.loadingDates() || this.downloadingAll() || this.downloadingSubjectWise()
@@ -79,6 +81,7 @@ export class ExamScheduleComponent implements OnInit {
   protected readonly subjects = computed(() => {
     const set = new Set<string>();
     for (const r of this.rows()) {
+      if ((Number(r.totalStudents) || 0) <= 0) continue;
       const s = (r.subject ?? '').trim();
       if (s) set.add(s);
     }
@@ -88,7 +91,8 @@ export class ExamScheduleComponent implements OnInit {
   protected readonly filteredRows = computed(() => {
     const q = this.searchQuery().trim().toLowerCase();
     const subject = this.selectedSubject().trim().toLowerCase();
-    let list = this.rows();
+    // Skip papers with 0 copies — only show scheduled papers that have copies.
+    let list = this.rows().filter((r) => (Number(r.totalStudents) || 0) > 0);
     if (subject && subject !== 'all') {
       list = list.filter((r) => (r.subject ?? '').trim().toLowerCase() === subject);
     }
@@ -103,11 +107,33 @@ export class ExamScheduleComponent implements OnInit {
     this.filteredRows().reduce((sum, r) => sum + (Number(r.totalStudents) || 0), 0)
   );
 
-  protected readonly totalPages = computed(() => Math.max(1, Math.ceil(this.filteredRows().length / this.pageSize)));
+  protected readonly effectivePageSize = computed(() => {
+    const size = this.pageSize();
+    if (size === 0) return Math.max(this.filteredRows().length, 1);
+    return size;
+  });
+
+  protected readonly totalPages = computed(() => {
+    const total = this.filteredRows().length;
+    const size = this.effectivePageSize();
+    return total === 0 ? 1 : Math.max(1, Math.ceil(total / size));
+  });
+
+  protected readonly pageStart = computed(() => {
+    if (!this.filteredRows().length) return 0;
+    return (Math.min(this.page(), this.totalPages()) - 1) * this.effectivePageSize() + 1;
+  });
+
+  protected readonly pageEnd = computed(() => {
+    if (!this.filteredRows().length) return 0;
+    return Math.min(this.pageStart() + this.effectivePageSize() - 1, this.filteredRows().length);
+  });
 
   protected readonly pagedRows = computed(() => {
-    const start = (this.page() - 1) * this.pageSize;
-    return this.filteredRows().slice(start, start + this.pageSize);
+    const size = this.effectivePageSize();
+    const current = Math.min(this.page(), this.totalPages());
+    const start = (current - 1) * size;
+    return this.filteredRows().slice(start, start + size);
   });
 
   ngOnInit(): void {
@@ -167,6 +193,20 @@ export class ExamScheduleComponent implements OnInit {
   protected onSearchChange(value: string): void {
     this.searchQuery.set(value);
     this.page.set(1);
+  }
+
+  protected onPageSizeChange(value: number | string): void {
+    if (value === 'all' || value === 'All') this.pageSize.set(0);
+    else this.pageSize.set(Number(value) || 40);
+    this.page.set(1);
+  }
+
+  protected pageSizeLabel(size: number | 'all'): string {
+    return size === 'all' ? 'All' : String(size);
+  }
+
+  protected pageSizeSelectValue(): number | 'all' {
+    return this.pageSize() === 0 ? 'all' : this.pageSize();
   }
 
   protected firstPage(): void {
@@ -231,7 +271,7 @@ export class ExamScheduleComponent implements OnInit {
       'Course',
       'Subject',
       'Paper ID',
-      'Total Students',
+      'Total Copies',
       'Paper Name',
       'Session',
       'Meeting / Time'
@@ -468,8 +508,8 @@ function sectionHtml(title: string, list: ScheduleRow[], groupBy: 'subject' | 'd
   const midHead = groupBy === 'date' ? '<th>Subject</th><th>Course</th>' : '<th>Exam Date</th><th>Course</th>';
   const counts =
     groupBy === 'date'
-      ? `UG: ${ugRows.length} papers, ${ugStudents.toLocaleString('en-IN')} students &nbsp;|&nbsp; PG: ${pgRows.length} papers, ${pgStudents.toLocaleString('en-IN')} students`
-      : `UG: ${ugRows.length}, PG: ${pgRows.length}, Students: ${(ugStudents + pgStudents).toLocaleString('en-IN')}`;
+      ? `UG: ${ugRows.length} papers, ${ugStudents.toLocaleString('en-IN')} copies &nbsp;|&nbsp; PG: ${pgRows.length} papers, ${pgStudents.toLocaleString('en-IN')} copies`
+      : `UG: ${ugRows.length}, PG: ${pgRows.length}, Copies: ${(ugStudents + pgStudents).toLocaleString('en-IN')}`;
   return `<section class="subject">
     <h2>${esc(title)} <span>(${counts})</span></h2>
     <table>
@@ -480,7 +520,7 @@ function sectionHtml(title: string, list: ScheduleRow[], groupBy: 'subject' | 'd
           <th>Source</th>
           ${midHead}
           <th>Paper ID</th>
-          <th>Students</th>
+          <th>Total Copies</th>
           <th>Paper Name</th>
           <th>Meeting / Time</th>
         </tr>
@@ -567,7 +607,7 @@ function buildSchedulePrintHtml(
       <p class="meta">
         ${esc(dateLabel)} &nbsp;|&nbsp; Level: ${esc(levelLabel)}${subjectBit}${layoutBit}
         &nbsp;|&nbsp; Total papers: <b>${rows.length}</b>${splitBit}
-        &nbsp;|&nbsp; Total students: <b>${students.toLocaleString('en-IN')}</b>
+        &nbsp;|&nbsp; Total copies: <b>${students.toLocaleString('en-IN')}</b>
       </p>
     </div>
     <p class="generated">Generated: ${esc(generatedStamp())}</p>

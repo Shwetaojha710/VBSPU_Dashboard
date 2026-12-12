@@ -42,7 +42,7 @@
       <strong class="stat__value">{{ visiblePg() | number }}</strong>
     </div>
     <div class="stat stat--students">
-      <span class="stat__label">Total students</span>
+      <span class="stat__label">Total copies aaye</span>
       <strong class="stat__value">{{ visibleStudents() | number }}</strong>
     </div>
   </div>
@@ -179,7 +179,7 @@
               <th>Course</th>
               <th>Subject</th>
               <th>Paper ID</th>
-              <th>Total Students</th>
+              <th>Total Copies</th>
               <th>Paper Name</th>
               <th>Meeting / Time</th>
             </tr>
@@ -216,18 +216,23 @@
       </div>
     </div>
 
-    @if (filteredRows().length > pageSize) {
+    @if (filteredRows().length) {
       <div class="pager">
         <span>
-          Showing {{ (page() - 1) * pageSize + 1 }}–{{
-            page() * pageSize > filteredRows().length ? filteredRows().length : page() * pageSize
-          }}
-          of {{ filteredRows().length | number }}
+          Showing {{ pageStart() }}–{{ pageEnd() }} of {{ filteredRows().length | number }}
         </span>
         <div class="pager__actions">
+          <label class="pager__size">
+            <span>Rows</span>
+            <select [ngModel]="pageSizeSelectValue()" (ngModelChange)="onPageSizeChange($event)" name="pageSize">
+              @for (size of pageSizeOptions; track size) {
+                <option [ngValue]="size">{{ pageSizeLabel(size) }}</option>
+              }
+            </select>
+          </label>
           <button type="button" class="btn btn--page" (click)="firstPage()" [disabled]="page() <= 1">First</button>
           <button type="button" class="btn btn--page" (click)="prevPage()" [disabled]="page() <= 1">Previous</button>
-          <span>Page {{ page() }} / {{ totalPages() }} · Total: {{ filteredRows().length | number }}</span>
+          <span>Page {{ page() }} / {{ totalPages() }}</span>
           <button type="button" class="btn btn--page" (click)="nextPage()" [disabled]="page() >= totalPages()">
             Next
           </button>
