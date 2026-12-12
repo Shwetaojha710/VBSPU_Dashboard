@@ -178,7 +178,7 @@ button.spend__stat {
 
 .spend__detail-grid {
   display: grid;
-  grid-template-columns: minmax(180px, 0.7fr) minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(180px, 0.55fr) minmax(0, 1.45fr);
   gap: 1px;
   background: #eef2f6;
   border-top: 1px solid #eef2f6;
@@ -251,6 +251,10 @@ button.spend__stat {
 
 .spend__plot--detail {
   height: 200px;
+}
+
+.spend__plot--paid {
+  height: 360px;
 }
 
 @media (max-width: 1000px) {

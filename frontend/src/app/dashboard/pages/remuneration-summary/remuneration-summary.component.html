@@ -46,11 +46,6 @@
           </p>
         </div>
       </header>
-      <p class="spend__note" role="note">
-        <strong>Total Paid ≠ Gross Amount.</strong>
-        Total Paid = copy rem only (UG + PG). Gross = copy rem + DA + TA. Tap
-        <em>Total Paid</em> to see the split.
-      </p>
       <div class="spend__strip" [class.spend__strip--busy]="loading()">
         @for (k of expenditureKpis(); track k.key) {
           <button
@@ -94,76 +89,17 @@
             </div>
             <article class="spend__detail-chart">
               <h4>Bar graph</h4>
-              <div class="spend__plot spend__plot--detail" [appEchart]="spendDetailBarOptions()"></div>
-            </article>
-            <article class="spend__detail-chart">
-              <h4>Pie chart</h4>
-              <div class="spend__plot spend__plot--detail" [appEchart]="spendDetailPieOptions()"></div>
+              <div
+                class="spend__plot spend__plot--detail"
+                [class.spend__plot--paid]="spendFocus() === 'paid'"
+                [class.spend__plot--link]="spendFocus() === 'paid'"
+                [appEchart]="spendDetailBarOptions()"
+                (click)="onSpendChartClick()"
+              ></div>
             </article>
           </div>
         </div>
       }
-    </section>
-
-    <section class="estimate" aria-label="Estimated remuneration from copies">
-      <header class="estimate__head">
-        <div class="estimate__titles">
-          <h2 class="estimate__title">Estimate Amount</h2>
-          <p class="estimate__sub">UG × ₹20 + PG × ₹25 + DA + TA + PS · Net = Gross − TDS − TWF</p>
-        </div>
-        <span class="estimate__badge" [attr.data-tone]="estimate().varianceTone">{{ estimate().coverageLabel }}</span>
-      </header>
-
-      <div class="estimate__strip">
-        <div class="estimate__cell">
-          <span class="estimate__label">UG · ×₹20</span>
-          <strong class="estimate__value">{{ estimate().ugCopies | number }}</strong>
-          <span class="estimate__hint">₹ {{ estimate().ugRem | number: '1.2-2' }}</span>
-        </div>
-        <div class="estimate__cell">
-          <span class="estimate__label">PG · ×₹25</span>
-          <strong class="estimate__value">{{ estimate().pgCopies | number }}</strong>
-          <span class="estimate__hint">₹ {{ estimate().pgRem | number: '1.2-2' }}</span>
-        </div>
-        <div class="estimate__cell">
-          <span class="estimate__label">Copy rem.</span>
-          <strong class="estimate__value">₹ {{ estimate().copyRem | number: '1.2-2' }}</strong>
-          <span class="estimate__hint">{{ estimate().totalCopies | number }} copies</span>
-        </div>
-        <div class="estimate__cell">
-          <span class="estimate__label">DA + TA + PS</span>
-          <strong class="estimate__value">₹ {{ estimate().allowances | number: '1.2-2' }}</strong>
-          <span class="estimate__hint"
-            >{{ estimate().da | number: '1.0-0' }} · {{ estimate().ta | number: '1.0-0' }} ·
-            {{ estimate().paperSetter | number: '1.0-0' }}</span
-          >
-        </div>
-        <div class="estimate__cell estimate__cell--focus">
-          <span class="estimate__label">Est. gross</span>
-          <strong class="estimate__value">₹ {{ estimate().estimatedGross | number: '1.2-2' }}</strong>
-          <span class="estimate__hint">Act. {{ estimate().actualGross | number: '1.2-2' }}</span>
-        </div>
-        <div class="estimate__cell estimate__cell--ok">
-          <span class="estimate__label">Est. net</span>
-          <strong class="estimate__value">₹ {{ estimate().estimatedNet | number: '1.2-2' }}</strong>
-          <span class="estimate__hint"
-            >Act. {{ estimate().actualNet | number: '1.2-2' }} · TDS
-            {{ estimate().actualTds | number: '1.2-2' }} · TWF
-            {{ estimate().actualTwf | number: '1.2-2' }}</span
-          >
-        </div>
-      </div>
-
-      <div class="estimate__charts">
-        <div class="estimate__chart">
-          <h3>UG vs PG</h3>
-          <div class="estimate__plot" [appEchart]="estimateSplitOptions()"></div>
-        </div>
-        <div class="estimate__chart">
-          <h3>Budget · Actual · Paid · Pending</h3>
-          <div class="estimate__plot" [appEchart]="estimateCompareOptions()"></div>
-        </div>
-      </div>
     </section>
   }
 
@@ -313,7 +249,7 @@
       <p class="empty-state__text">{{ emptyMessage() }}</p>
     </div>
   } @else {
-    <div class="table-wrap">
+    <div class="table-wrap" id="rem-payment-table">
       <table class="grid grid--wide">
         <thead>
           <tr>

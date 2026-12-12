@@ -6,7 +6,7 @@ import type { EChartsOption } from 'echarts';
 import { Subscription } from 'rxjs';
 import { environment } from '../../../../environments/environment';
 import { EchartDirective, EChartClick } from '../../components/echart/echart.directive';
-import { fmt, PALETTE, pct, rupees, shortIndian } from './vc-charts';
+import { fmt, PALETTE, pct, rupees } from './vc-charts';
 
 interface SubjectRow {
   label: string;
@@ -140,16 +140,16 @@ export class VcRemunerationComponent {
       },
       {
         key: 'paid' as const,
-        label: 'Total Paid (copy rem)',
-        value: rupees(paidCopy),
-        hint: `≠ Gross ${rupees(gross)} · Gross = Paid + DA/TA ${rupees(allowGap)}`,
+        label: 'Total Paid',
+        value: rupees(gross),
+        hint: `Copy rem ${rupees(paidCopy)} + DA/TA ${rupees(allowGap)}`,
         tone: 'green'
       },
       {
         key: 'pending' as const,
         label: 'Pending Payment',
-        value: rupees(e?.pendingPayment ?? 0),
-        hint: 'Actual − Paid',
+        value: rupees(Math.max(0, (e?.actualExpenditure ?? 0) - gross)),
+        hint: 'Actual − Total Paid',
         tone: 'amber'
       },
       {
@@ -199,8 +199,13 @@ export class VcRemunerationComponent {
           { kicker: 'Total Budget', amount: e?.totalBudget ?? 0, meta: 'UG + PG', tone: 'total' as const }
         ],
         bar: [
-          { name: 'UG', value: b?.budgetUg ?? 0, color: '#2563eb' },
-          { name: 'PG', value: b?.budgetPg ?? 0, color: '#6d28d9' }
+          { name: `UG · ${fmt(scheduleUg)} copies`, value: b?.budgetUg ?? 0, color: '#2563eb' },
+          { name: `PG · ${fmt(schedulePg)} copies`, value: b?.budgetPg ?? 0, color: '#6d28d9' },
+          {
+            name: `Total · ${fmt(scheduleUg + schedulePg)} copies`,
+            value: e?.totalBudget ?? 0,
+            color: '#1f4b7a'
+          }
         ],
         pie: [
           { name: 'UG', value: b?.budgetUg ?? 0 },
@@ -238,41 +243,37 @@ export class VcRemunerationComponent {
     if (focus === 'paid') {
       const da = this.data()?.breakdown?.da ?? 0;
       const ta = this.data()?.breakdown?.ta ?? 0;
+      const paidCopy = e?.totalPaid ?? 0;
+      const pending = Math.max(0, (e?.actualExpenditure ?? 0) - gross);
       return {
-        title: 'Total Paid vs Gross Amount',
-        sub: 'Total Paid = copy rem only (UG+PG). Gross Amount = copy rem + DA + TA (− TWF).',
+        title: 'Budget · Actual · Paid · Pending',
+        sub: 'Paid Amount = Copy rem + DA + TA (Gross)',
         pills: [
-          {
-            kicker: 'Total Paid (copy rem)',
-            amount: e?.totalPaid ?? 0,
-            meta: `UG ${rupees(paidUg)} + PG ${rupees(paidPg)}`,
-            tone: 'ug' as const
-          },
-          {
-            kicker: 'DA + TA (in Gross)',
-            amount: allowGap || da + ta,
-            meta: `DA ${rupees(da)} · TA ${rupees(ta)}`,
-            tone: 'pg' as const
-          },
-          {
-            kicker: 'Gross Amount',
-            amount: gross,
-            meta: 'Paid + DA + TA',
-            tone: 'total' as const
-          }
+          { kicker: 'Copy rem (Paid)', amount: paidCopy, meta: `UG ${rupees(paidUg)} · PG ${rupees(paidPg)}`, tone: 'ug' as const },
+          { kicker: 'DA', amount: da, meta: 'Dearness allowance', tone: 'pg' as const },
+          { kicker: 'TA', amount: ta, meta: 'Travel allowance', tone: 'ug' as const },
+          { kicker: 'DA + TA', amount: da + ta, meta: 'Sum of DA and TA', tone: 'pg' as const },
+          { kicker: 'Gross', amount: gross, meta: 'Copy rem + DA + TA', tone: 'total' as const }
         ],
         bar: [
-          { name: 'Copy rem (Paid)', value: e?.totalPaid ?? 0, color: '#16a34a' },
-          { name: 'DA + TA', value: allowGap || da + ta, color: '#ea580c' },
-          { name: 'Gross', value: gross, color: '#6d28d9' }
+          { name: 'Total Budget', value: e?.totalBudget ?? 0, color: '#1f4b7a' },
+          { name: 'Actual Expenditure', value: e?.actualExpenditure ?? 0, color: '#6d28d9' },
+          { name: 'Copy rem (Paid)', value: paidCopy, color: '#16a34a' },
+          { name: 'DA', value: da, color: '#ea580c' },
+          { name: 'TA', value: ta, color: '#d97706' },
+          { name: 'DA + TA', value: da + ta, color: '#c2410c' },
+          { name: 'Gross', value: gross, color: '#7c3aed' },
+          { name: 'Pending Payment', value: pending, color: '#b45309' }
         ],
         pie: [
-          { name: 'Copy rem (Paid)', value: e?.totalPaid ?? 0 },
-          { name: 'DA + TA', value: allowGap || da + ta }
+          { name: 'UG', value: paidUg },
+          { name: 'PG', value: paidPg },
+          { name: 'DA', value: da },
+          { name: 'TA', value: ta }
         ],
         pieCenter: rupees(gross),
-        pieSub: 'Gross',
-        pieColors: ['#16a34a', '#ea580c']
+        pieSub: 'Paid',
+        pieColors: ['#2563eb', '#6d28d9', '#ea580c', '#d97706']
       };
     }
 
@@ -419,13 +420,14 @@ export class VcRemunerationComponent {
     ]);
   });
 
-  /** Actual vs Paid vs Pending */
+  /** Actual vs Paid vs Pending — Paid includes copy rem + DA + TA. */
   protected readonly cashflowOptions = computed((): EChartsOption => {
     const e = this.expenditure();
+    const paid = this.data()?.kpis?.grossAmount ?? 0;
     return spendBarOptions([
       { name: 'Actual', value: e?.actualExpenditure ?? 0, color: '#6d28d9' },
-      { name: 'Paid', value: e?.totalPaid ?? 0, color: '#16a34a' },
-      { name: 'Pending', value: e?.pendingPayment ?? 0, color: '#d97706' }
+      { name: 'Paid', value: paid, color: '#16a34a' },
+      { name: 'Pending', value: Math.max(0, (e?.actualExpenditure ?? 0) - paid), color: '#d97706' }
     ]);
   });
 
@@ -523,7 +525,7 @@ export class VcRemunerationComponent {
       xAxis: { type: 'category', data: rows.map((r) => r.label), axisLabel: { interval: 0 } },
       yAxis: [
         { type: 'value', name: 'Examiners', minInterval: 1 },
-        { type: 'value', name: '₹', axisLabel: { formatter: (v: number) => shortIndian(v) } }
+        { type: 'value', name: '₹', axisLabel: { fontWeight: 700, formatter: (v: number) => Math.round(v).toLocaleString('en-IN') } }
       ],
       series: [
         {
@@ -604,7 +606,7 @@ export class VcRemunerationComponent {
       legend: { top: 0, data: ['Net approved (day)', 'Cumulative'] },
       grid: { left: 60, right: 20, top: 40, bottom: 40 },
       xAxis: { type: 'category', data: days.map((d) => d.date) },
-      yAxis: { type: 'value', axisLabel: { formatter: (v: number) => shortIndian(v) } },
+      yAxis: { type: 'value', axisLabel: { fontWeight: 700, formatter: (v: number) => Math.round(v).toLocaleString('en-IN') } },
       series: [
         {
           name: 'Net approved (day)',
@@ -652,8 +654,8 @@ export class VcRemunerationComponent {
         axisLabel: { rotate: 35, interval: 0, width: 120, overflow: 'truncate' }
       },
       yAxis: [
-        { type: 'value', name: '₹', axisLabel: { formatter: (v: number) => shortIndian(v) } },
-        { type: 'value', name: 'Copies', axisLabel: { formatter: (v: number) => shortIndian(v) } }
+        { type: 'value', name: '₹', axisLabel: { fontWeight: 700, formatter: (v: number) => Math.round(v).toLocaleString('en-IN') } },
+        { type: 'value', name: 'Copies', axisLabel: { fontWeight: 700, formatter: (v: number) => Math.round(v).toLocaleString('en-IN') } }
       ],
       series: [
         {
@@ -729,7 +731,7 @@ function roundMoney(n: number): number {
 
 /** Horizontal spend bars — room for Y labels; tiny bars get outside labels so text isn't clipped. */
 function spendBarOptions(items: { name: string; value: number; color: string }[]): EChartsOption {
-  return horizontalBarOptions(items, (v) => rupees(v), (v) => `₹ ${shortIndian(v)}`);
+  return horizontalBarOptions(items, (v) => rupees(v), (v) => rupees(v));
 }
 
 function horizontalBarOptions(
@@ -744,11 +746,18 @@ function horizontalBarOptions(
       axisPointer: { type: 'shadow' },
       formatter: (p: any) => `${p[0]?.name}<br/><b>${tipFmt(Number(p[0]?.value ?? 0))}</b>`
     },
-    grid: { left: 88, right: 12, top: 8, bottom: 28, containLabel: true },
+    grid: { left: 8, right: 8, top: 8, bottom: 8, containLabel: true },
     xAxis: {
       type: 'value',
+      max: Math.ceil(max * 1.42),
       splitLine: { lineStyle: { color: '#f2f4f7' } },
-      axisLabel: { fontSize: 10, color: '#98a2b3', formatter: (v: number) => shortIndian(v) }
+      axisLabel: {
+        fontSize: 11,
+        fontWeight: 700,
+        color: '#344054',
+        hideOverlap: true,
+        formatter: (v: number) => Math.round(v).toLocaleString('en-IN')
+      }
     },
     yAxis: {
       type: 'category',
@@ -767,22 +776,19 @@ function horizontalBarOptions(
       {
         type: 'bar',
         barMaxWidth: 18,
-        data: items.map((i) => {
-          const tiny = i.value > 0 && i.value / max < 0.18;
-          return {
-            value: i.value,
-            itemStyle: { color: i.color, borderRadius: [0, 4, 4, 0] },
-            label: {
-              show: true,
-              position: tiny ? 'right' : 'insideRight',
-              distance: 4,
-              color: tiny ? '#344054' : '#fff',
-              fontSize: 10,
-              fontWeight: 600,
-              formatter: () => labelFmt(i.value)
-            }
-          };
-        })
+        data: items.map((i) => ({
+          value: i.value,
+          itemStyle: { color: i.color, borderRadius: [0, 4, 4, 0] },
+          label: {
+            show: true,
+            position: 'right',
+            distance: 6,
+            color: '#101828',
+            fontSize: 12,
+            fontWeight: 700,
+            formatter: () => labelFmt(i.value)
+          }
+        }))
       }
     ]
   };

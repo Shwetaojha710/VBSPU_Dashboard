@@ -89,7 +89,7 @@ export function buildSummaryPdfHtml(data: SummaryPdfPayload): string {
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>Examiner Remuneration Summary (Approved)</title>
+  <title>Examiner Remuneration Summary</title>
   <style>
     * { box-sizing: border-box; }
     body { font-family: Calibri, Arial, sans-serif; margin: 8mm; color: #111; font-size: 9.5px; }
@@ -113,7 +113,7 @@ export function buildSummaryPdfHtml(data: SummaryPdfPayload): string {
   <div class="head">
     <img src="https://vbspuresult.org.in/WebAssets/img/logo.png" alt="VBSPU" />
     <h1>Veer Bahadur Singh Purvanchal University, Jaunpur</h1>
-    <h2>Examiner Remuneration Summary (Approved)</h2>
+    <h2>Examiner Remuneration Summary</h2>
   </div>
   <p class="meta"><strong>Report as on:</strong> ${esc(data.reportAsOn)}</p>
   <h3>Examiner wise Approved Remuneration</h3>

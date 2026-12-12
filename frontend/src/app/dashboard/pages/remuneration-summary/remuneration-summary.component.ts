@@ -21,10 +21,6 @@ import {
   printHtml as openRemunerationPrint
 } from './remuneration-summary-print';
 
-/** Portal copy rates for examiner remuneration estimate. */
-const UG_RATE = 20;
-const PG_RATE = 25;
-
 type SummaryView = 'summary' | 'approval' | 'twf-it' | 'bank-payment';
 type SpendFocus = 'budget' | 'actual' | 'paid' | 'pending' | 'balance' | 'util';
 
@@ -194,111 +190,6 @@ export class RemunerationSummaryComponent implements OnInit {
     };
   });
 
-  /**
-   * Portal estimate: UG×20 + PG×25 + DA + TA + paper setter.
-   * Gross (portal) = copy rem + allowances; Net = Gross − TDS − TWF.
-   * Prefer bill Remuneration UG/PG when present; else copies × rate.
-   */
-  protected readonly estimate = computed(() => {
-    const rows = this.filteredRows().filter((r) => !r.status || r.status === 'A');
-    let ugCopies = 0;
-    let pgCopies = 0;
-    let ugRem = 0;
-    let pgRem = 0;
-    let da = 0;
-    let ta = 0;
-    let paperSetter = 0;
-    let actualGross = 0;
-    let actualTds = 0;
-    let actualTwf = 0;
-    let actualNet = 0;
-    for (const r of rows) {
-      const copiesUg = Number(r.totalCopiesUg) || 0;
-      const copiesPg = Number(r.totalCopiesPg) || 0;
-      ugCopies += copiesUg;
-      pgCopies += copiesPg;
-      const billUg = Number(r.remunerationUg);
-      const billPg = Number(r.remunerationPg);
-      ugRem += Number.isFinite(billUg) && billUg > 0 ? billUg : copiesUg * UG_RATE;
-      pgRem += Number.isFinite(billPg) && billPg > 0 ? billPg : copiesPg * PG_RATE;
-      da += Number(r.da) || 0;
-      ta += Number(r.ta) || 0;
-      paperSetter += Number(r.paperSetter) || 0;
-      actualGross += Number(r.grossAmount) || 0;
-      actualTds += Number(r.tds) || 0;
-      actualTwf += Number(r.twf) || 0;
-      actualNet += Number(r.netAmount) || 0;
-    }
-    const copyRem = round2(ugRem + pgRem);
-    const allowances = round2(da + ta + paperSetter);
-    const estimatedGross = round2(copyRem + allowances);
-    const estimatedNet = round2(estimatedGross - actualTds - actualTwf);
-    const coverage =
-      estimatedNet > 0 ? Math.round((actualNet / estimatedNet) * 1000) / 10 : estimatedGross > 0 ? 0 : 0;
-    return {
-      ugCopies,
-      pgCopies,
-      totalCopies: ugCopies + pgCopies,
-      ugRem: round2(ugRem),
-      pgRem: round2(pgRem),
-      copyRem,
-      da: round2(da),
-      ta: round2(ta),
-      paperSetter: round2(paperSetter),
-      allowances,
-      estimatedGross,
-      estimatedNet,
-      actualGross: round2(actualGross),
-      actualTds: round2(actualTds),
-      actualTwf: round2(actualTwf),
-      actualNet: round2(actualNet),
-      coverage,
-      coverageLabel: estimatedGross
-        ? coverage >= 99.5
-          ? 'Matches approved net'
-          : `${coverage}% of estimate (net)`
-        : 'No estimate yet',
-      varianceTone: coverage >= 90 ? 'ok' : coverage >= 70 ? 'mid' : 'low'
-    };
-  });
-
-  protected readonly estimateSplitOptions = computed((): EChartsOption => {
-    const e = this.estimate();
-    return {
-      color: ['#2563eb', '#6d28d9'],
-      tooltip: {
-        trigger: 'item',
-        formatter: (p: any) => `${p.name}<br/><b>₹ ${Number(p.value).toLocaleString('en-IN')}</b> (${p.percent}%)`
-      },
-      legend: {
-        bottom: 0,
-        itemWidth: 8,
-        itemHeight: 8,
-        textStyle: { fontSize: 10, color: '#667085' }
-      },
-      title: {
-        text: `₹ ${(e.copyRem || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`,
-        subtext: 'Copy rem.',
-        left: 'center',
-        top: '28%',
-        textStyle: { fontSize: 13, fontWeight: 700, color: '#1d2939' },
-        subtextStyle: { fontSize: 10, color: '#667085' }
-      },
-      series: [
-        {
-          type: 'pie',
-          radius: ['42%', '64%'],
-          center: ['50%', '38%'],
-          label: { show: false },
-          data: [
-            { name: `UG × ₹${UG_RATE}`, value: e.ugRem },
-            { name: `PG × ₹${PG_RATE}`, value: e.pgRem }
-          ]
-        }
-      ]
-    };
-  });
-
   protected readonly expenditureKpis = computed(() => {
     const e = this.expenditure();
     const c = e?.copies;
@@ -325,16 +216,16 @@ export class RemunerationSummaryComponent implements OnInit {
       },
       {
         key: 'paid' as const,
-        label: 'Total Paid (copy rem)',
-        value: paidCopy,
-        hint: `≠ Gross ₹ ${gross.toLocaleString('en-IN')} · Gross = Paid + DA/TA ₹ ${allowGap.toLocaleString('en-IN')}`,
+        label: 'Total Paid',
+        value: gross,
+        hint: `Copy rem ₹ ${paidCopy.toLocaleString('en-IN')} + DA/TA ₹ ${allowGap.toLocaleString('en-IN')}`,
         tone: 'green'
       },
       {
         key: 'pending' as const,
         label: 'Pending Payment',
-        value: e?.pendingPayment ?? 0,
-        hint: 'Actual − Paid',
+        value: Math.max(0, (e?.actualExpenditure ?? 0) - gross),
+        hint: 'Actual − Total Paid',
         tone: 'amber'
       },
       {
@@ -386,8 +277,13 @@ export class RemunerationSummaryComponent implements OnInit {
           { kicker: 'Total Budget', amount: e?.totalBudget ?? 0, meta: 'UG + PG', tone: 'total' as const }
         ],
         bar: [
-          { name: 'UG', value: b?.budgetUg ?? 0, color: '#2563eb' },
-          { name: 'PG', value: b?.budgetPg ?? 0, color: '#6d28d9' }
+          { name: `UG · ${inr(scheduleUg)} copies`, value: b?.budgetUg ?? 0, color: '#2563eb' },
+          { name: `PG · ${inr(schedulePg)} copies`, value: b?.budgetPg ?? 0, color: '#6d28d9' },
+          {
+            name: `Total · ${inr(scheduleUg + schedulePg)} copies`,
+            value: e?.totalBudget ?? 0,
+            color: '#1f4b7a'
+          }
         ],
         pie: [
           { name: 'UG', value: b?.budgetUg ?? 0 },
@@ -425,41 +321,36 @@ export class RemunerationSummaryComponent implements OnInit {
     if (focus === 'paid') {
       const da = this.tableTotals().da || 0;
       const ta = this.tableTotals().ta || 0;
+      const pending = Math.max(0, (e?.actualExpenditure ?? 0) - gross);
       return {
-        title: 'Total Paid vs Gross Amount',
-        sub: 'Total Paid = copy rem only (UG+PG). Gross Amount = copy rem + DA + TA (− TWF).',
+        title: 'Budget · Actual · Paid · Pending',
+        sub: 'Paid Amount = Copy rem + DA + TA (Gross). Click the graph to open the payment table.',
         pills: [
-          {
-            kicker: 'Total Paid (copy rem)',
-            amount: paidCopy,
-            meta: `UG ₹ ${inr(paidUg)} + PG ₹ ${inr(paidPg)}`,
-            tone: 'ug' as const
-          },
-          {
-            kicker: 'DA + TA (in Gross)',
-            amount: allowGap || da + ta,
-            meta: `DA ₹ ${inr(da)} · TA ₹ ${inr(ta)}`,
-            tone: 'pg' as const
-          },
-          {
-            kicker: 'Gross Amount',
-            amount: gross,
-            meta: 'Paid + DA + TA',
-            tone: 'total' as const
-          }
+          { kicker: 'Copy rem (Paid)', amount: paidCopy, meta: `UG ₹ ${inr(paidUg)} · PG ₹ ${inr(paidPg)}`, tone: 'ug' as const },
+          { kicker: 'DA', amount: da, meta: 'Dearness allowance', tone: 'pg' as const },
+          { kicker: 'TA', amount: ta, meta: 'Travel allowance', tone: 'ug' as const },
+          { kicker: 'DA + TA', amount: da + ta, meta: 'Sum of DA and TA', tone: 'pg' as const },
+          { kicker: 'Gross', amount: gross, meta: 'Copy rem + DA + TA', tone: 'total' as const }
         ],
         bar: [
+          { name: 'Total Budget', value: e?.totalBudget ?? 0, color: '#1f4b7a' },
+          { name: 'Actual Expenditure', value: e?.actualExpenditure ?? 0, color: '#6d28d9' },
           { name: 'Copy rem (Paid)', value: paidCopy, color: '#16a34a' },
-          { name: 'DA + TA', value: allowGap || da + ta, color: '#ea580c' },
-          { name: 'Gross', value: gross, color: '#6d28d9' }
+          { name: 'DA', value: da, color: '#ea580c' },
+          { name: 'TA', value: ta, color: '#d97706' },
+          { name: 'DA + TA', value: da + ta, color: '#c2410c' },
+          { name: 'Gross', value: gross, color: '#7c3aed' },
+          { name: 'Pending Payment', value: pending, color: '#b45309' }
         ],
         pie: [
-          { name: 'Copy rem (Paid)', value: paidCopy },
-          { name: 'DA + TA', value: allowGap || da + ta }
+          { name: 'UG', value: paidUg },
+          { name: 'PG', value: paidPg },
+          { name: 'DA', value: da },
+          { name: 'TA', value: ta }
         ],
         pieCenter: `₹ ${inr(gross)}`,
-        pieSub: 'Gross',
-        pieColors: ['#16a34a', '#ea580c']
+        pieSub: 'Paid',
+        pieColors: ['#2563eb', '#6d28d9', '#ea580c', '#d97706']
       };
     }
 
@@ -591,76 +482,15 @@ export class RemunerationSummaryComponent implements OnInit {
     this.spendFocus.update((cur) => (cur === key ? null : key));
   }
 
+  /** Total Paid graph opens the examiner payment table below. */
+  protected onSpendChartClick(): void {
+    if (this.spendFocus() !== 'paid') return;
+    document.getElementById('rem-payment-table')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
   protected closeSpendDetail(): void {
     this.spendFocus.set(null);
   }
-
-  /** Budget / Actual / Paid / Pending from live evaluation expenditure. */
-  protected readonly estimateCompareOptions = computed((): EChartsOption => {
-    const x = this.expenditure();
-    const items = [
-      { name: 'Total Budget', value: x?.totalBudget ?? 0, color: '#1f4b7a' },
-      { name: 'Actual Expenditure', value: x?.actualExpenditure ?? 0, color: '#6d28d9' },
-      { name: 'Paid Amount', value: x?.totalPaid ?? 0, color: '#16a34a' },
-      { name: 'Pending Payment', value: x?.pendingPayment ?? 0, color: '#d97706' }
-    ];
-    const max = Math.max(...items.map((i) => i.value), 1);
-    return {
-      tooltip: {
-        trigger: 'axis',
-        axisPointer: { type: 'shadow' },
-        formatter: (p: any) =>
-          `${p[0]?.name}<br/><b>₹ ${Number(p[0]?.value ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</b>`
-      },
-      grid: { left: 8, right: 12, top: 4, bottom: 8, containLabel: true },
-      xAxis: {
-        type: 'value',
-        splitLine: { lineStyle: { color: '#f2f4f7' } },
-        axisLabel: {
-          fontSize: 10,
-          color: '#98a2b3',
-          formatter: (v: number) => {
-            const a = Math.abs(v);
-            if (a >= 1e5) return `${Math.round(v / 1e3) / 100}L`;
-            if (a >= 1e3) return `${Math.round(v / 100) / 10}K`;
-            return String(Math.round(v));
-          }
-        }
-      },
-      yAxis: {
-        type: 'category',
-        inverse: true,
-        axisLabel: { fontSize: 11, fontWeight: 600, color: '#344054' },
-        data: items.map((i) => i.name)
-      },
-      series: [
-        {
-          type: 'bar',
-          barMaxWidth: 14,
-          data: items.map((i) => {
-            const tiny = i.value > 0 && i.value / max < 0.15;
-            return {
-              value: i.value,
-              itemStyle: { color: i.color, borderRadius: [0, 3, 3, 0] },
-              label: {
-                show: true,
-                position: tiny ? 'right' : 'insideRight',
-                fontSize: 10,
-                fontWeight: 600,
-                color: tiny ? '#344054' : '#fff',
-                formatter: () => {
-                  const a = Math.abs(i.value);
-                  if (a >= 1e5) return `₹ ${Math.round(i.value / 1e3) / 100}L`;
-                  if (a >= 1e3) return `₹ ${Math.round(i.value / 100) / 10}K`;
-                  return `₹ ${Math.round(i.value)}`;
-                }
-              }
-            };
-          })
-        }
-      ]
-    };
-  });
 
   /** Footer totals for all filtered rows (not just current page). */
   protected readonly tableTotals = computed(() => {
@@ -730,7 +560,7 @@ export class RemunerationSummaryComponent implements OnInit {
       case 'bank-payment':
         return 'Bank Payment List';
       default:
-        return 'Examiner Remuneration Summary (Approved)';
+        return 'Examiner Remuneration Summary';
     }
   });
 
@@ -1057,11 +887,8 @@ export class RemunerationSummaryComponent implements OnInit {
   }
 }
 
-function shortIndian(v: number): string {
-  const a = Math.abs(v);
-  if (a >= 1e5) return `${Math.round(v / 1e3) / 100}L`;
-  if (a >= 1e3) return `${Math.round(v / 100) / 10}K`;
-  return String(Math.round(v));
+function inr(v: number): string {
+  return `₹ ${Math.round(Number(v) || 0).toLocaleString('en-IN')}`;
 }
 
 function spendBarOptions(items: { name: string; value: number; color: string }[]): EChartsOption {
@@ -1070,50 +897,49 @@ function spendBarOptions(items: { name: string; value: number; color: string }[]
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
-      formatter: (p: any) =>
-        `${p[0]?.name}<br/><b>₹ ${Number(p[0]?.value ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</b>`
+      formatter: (p: any) => `${p[0]?.name}<br/><b>${inr(Number(p[0]?.value ?? 0))}</b>`
     },
-    grid: { left: 48, right: 12, top: 8, bottom: 20, containLabel: true },
+    grid: { left: 8, right: 8, top: 8, bottom: 8, containLabel: true },
     xAxis: {
       type: 'value',
+      max: Math.ceil(max * 1.42),
       splitLine: { lineStyle: { color: '#f2f4f7' } },
-      axisLabel: { fontSize: 10, color: '#98a2b3', formatter: (v: number) => shortIndian(v) }
+      axisLabel: {
+        fontSize: 11,
+        fontWeight: 700,
+        color: '#344054',
+        hideOverlap: true,
+        formatter: (v: number) => Math.round(v).toLocaleString('en-IN')
+      }
     },
     yAxis: {
       type: 'category',
       inverse: true,
       axisTick: { show: false },
       axisLine: { show: false },
-      axisLabel: { fontSize: 11, fontWeight: 600, color: '#344054', margin: 8 },
+      axisLabel: { fontSize: 11, fontWeight: 700, color: '#344054', margin: 8 },
       data: items.map((i) => i.name)
     },
     series: [
       {
         type: 'bar',
         barMaxWidth: 22,
-        data: items.map((i) => {
-          const tiny = i.value > 0 && i.value / max < 0.18;
-          return {
-            value: i.value,
-            itemStyle: { color: i.color, borderRadius: [0, 4, 4, 0] },
-            label: {
-              show: true,
-              position: tiny ? 'right' : 'insideRight',
-              distance: 4,
-              color: tiny ? '#344054' : '#fff',
-              fontSize: 10,
-              fontWeight: 600,
-              formatter: () => `₹ ${shortIndian(i.value)}`
-            }
-          };
-        })
+        data: items.map((i) => ({
+          value: i.value,
+          itemStyle: { color: i.color, borderRadius: [0, 4, 4, 0] },
+          label: {
+            show: true,
+            position: 'right',
+            distance: 6,
+            color: '#101828',
+            fontSize: 12,
+            fontWeight: 700,
+            formatter: () => inr(i.value)
+          }
+        }))
       }
     ]
   };
-}
-
-function round2(n: number): number {
-  return Math.round((Number(n) || 0) * 100) / 100;
 }
 
 function rowMatches(r: SummaryRow, q: string): boolean {

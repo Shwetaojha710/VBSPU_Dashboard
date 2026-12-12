@@ -23,12 +23,6 @@
     </div>
   </header>
 
-  <p class="spend__note" role="note">
-    <strong>Total Paid ≠ Gross Amount.</strong>
-    Total Paid = copy rem only (UG + PG). Gross = copy rem + DA + TA. Tap
-    <em>Total Paid</em> to see the split.
-  </p>
-
   <div class="spend__strip" [class.spend__strip--busy]="loading()">
     @for (k of expenditureKpis(); track k.key) {
       <button
@@ -67,11 +61,11 @@
         </div>
         <article class="spend__detail-chart">
           <h5>Bar graph</h5>
-          <div class="spend__plot spend__plot--detail" [appEchart]="spendDetailBarOptions()"></div>
-        </article>
-        <article class="spend__detail-chart">
-          <h5>Pie chart</h5>
-          <div class="spend__plot spend__plot--detail" [appEchart]="spendDetailPieOptions()"></div>
+          <div
+            class="spend__plot spend__plot--detail"
+            [class.spend__plot--paid]="spendFocus() === 'paid'"
+            [appEchart]="spendDetailBarOptions()"
+          ></div>
         </article>
       </div>
     </div>
