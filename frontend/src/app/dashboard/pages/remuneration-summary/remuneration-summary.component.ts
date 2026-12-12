@@ -13,11 +13,17 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import type { EChartsOption } from 'echarts';
 import { environment } from '../../../../environments/environment';
+import { EchartDirective } from '../../components/echart/echart.directive';
 import {
   buildSummaryPdfHtml as createRemunerationSummaryPdf,
   printHtml as openRemunerationPrint
 } from './remuneration-summary-print';
+
+/** Portal copy rates for examiner remuneration estimate. */
+const UG_RATE = 20;
+const PG_RATE = 25;
 
 type SummaryView = 'summary' | 'approval' | 'twf-it' | 'bank-payment';
 
@@ -79,7 +85,7 @@ interface FiltersResponse {
 /** Remuneration Summary — PU_2027 approved remuneration (portal mirror). */
 @Component({
   selector: 'app-remuneration-summary',
-  imports: [RouterLink, FormsModule, DecimalPipe],
+  imports: [RouterLink, FormsModule, DecimalPipe, EchartDirective],
   templateUrl: './remuneration-summary.component.html',
   styleUrl: './remuneration-summary.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -152,6 +158,166 @@ export class RemunerationSummaryComponent implements OnInit {
       grossAmount: all.reduce((n, r) => n + (r.grossAmount || 0), 0),
       tds: all.reduce((n, r) => n + (r.tds || 0), 0),
       netAmount: all.reduce((n, r) => n + (r.netAmount || 0), 0)
+    };
+  });
+
+  /**
+   * Portal estimate: UG×20 + PG×25 + DA + TA + paper setter.
+   * Gross (portal) = copy rem + allowances; Net = Gross − TDS − TWF.
+   * Prefer bill Remuneration UG/PG when present; else copies × rate.
+   */
+  protected readonly estimate = computed(() => {
+    const rows = this.filteredRows().filter((r) => !r.status || r.status === 'A');
+    let ugCopies = 0;
+    let pgCopies = 0;
+    let ugRem = 0;
+    let pgRem = 0;
+    let da = 0;
+    let ta = 0;
+    let paperSetter = 0;
+    let actualGross = 0;
+    let actualTds = 0;
+    let actualTwf = 0;
+    let actualNet = 0;
+    for (const r of rows) {
+      const copiesUg = Number(r.totalCopiesUg) || 0;
+      const copiesPg = Number(r.totalCopiesPg) || 0;
+      ugCopies += copiesUg;
+      pgCopies += copiesPg;
+      const billUg = Number(r.remunerationUg);
+      const billPg = Number(r.remunerationPg);
+      ugRem += Number.isFinite(billUg) && billUg > 0 ? billUg : copiesUg * UG_RATE;
+      pgRem += Number.isFinite(billPg) && billPg > 0 ? billPg : copiesPg * PG_RATE;
+      da += Number(r.da) || 0;
+      ta += Number(r.ta) || 0;
+      paperSetter += Number(r.paperSetter) || 0;
+      actualGross += Number(r.grossAmount) || 0;
+      actualTds += Number(r.tds) || 0;
+      actualTwf += Number(r.twf) || 0;
+      actualNet += Number(r.netAmount) || 0;
+    }
+    const copyRem = round2(ugRem + pgRem);
+    const allowances = round2(da + ta + paperSetter);
+    const estimatedGross = round2(copyRem + allowances);
+    const estimatedNet = round2(estimatedGross - actualTds - actualTwf);
+    const coverage =
+      estimatedNet > 0 ? Math.round((actualNet / estimatedNet) * 1000) / 10 : estimatedGross > 0 ? 0 : 0;
+    return {
+      ugCopies,
+      pgCopies,
+      totalCopies: ugCopies + pgCopies,
+      ugRem: round2(ugRem),
+      pgRem: round2(pgRem),
+      copyRem,
+      da: round2(da),
+      ta: round2(ta),
+      paperSetter: round2(paperSetter),
+      allowances,
+      estimatedGross,
+      estimatedNet,
+      actualGross: round2(actualGross),
+      actualTds: round2(actualTds),
+      actualTwf: round2(actualTwf),
+      actualNet: round2(actualNet),
+      coverage,
+      coverageLabel: estimatedGross
+        ? coverage >= 99.5
+          ? 'Matches approved net'
+          : `${coverage}% of estimate (net)`
+        : 'No estimate yet',
+      varianceTone: coverage >= 90 ? 'ok' : coverage >= 70 ? 'mid' : 'low'
+    };
+  });
+
+  protected readonly estimateSplitOptions = computed((): EChartsOption => {
+    const e = this.estimate();
+    return {
+      color: ['#2563eb', '#6d28d9'],
+      tooltip: {
+        trigger: 'item',
+        formatter: (p: any) => `${p.name}<br/><b>₹ ${Number(p.value).toLocaleString('en-IN')}</b> (${p.percent}%)`
+      },
+      legend: {
+        bottom: 0,
+        itemWidth: 8,
+        itemHeight: 8,
+        textStyle: { fontSize: 10, color: '#667085' }
+      },
+      title: {
+        text: `₹ ${(e.copyRem || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`,
+        subtext: 'Copy rem.',
+        left: 'center',
+        top: '28%',
+        textStyle: { fontSize: 13, fontWeight: 700, color: '#1d2939' },
+        subtextStyle: { fontSize: 10, color: '#667085' }
+      },
+      series: [
+        {
+          type: 'pie',
+          radius: ['42%', '64%'],
+          center: ['50%', '38%'],
+          label: { show: false },
+          data: [
+            { name: `UG × ₹${UG_RATE}`, value: e.ugRem },
+            { name: `PG × ₹${PG_RATE}`, value: e.pgRem }
+          ]
+        }
+      ]
+    };
+  });
+
+  protected readonly estimateCompareOptions = computed((): EChartsOption => {
+    const e = this.estimate();
+    const items = [
+      { name: 'Copy rem.', value: e.copyRem, color: '#2563eb' },
+      { name: 'Allowances', value: e.allowances, color: '#ea580c' },
+      { name: 'Est. gross', value: e.estimatedGross, color: '#6d28d9' },
+      { name: 'Est. net', value: e.estimatedNet, color: '#0f766e' },
+      { name: 'Act. net', value: e.actualNet, color: '#16a34a' }
+    ];
+    return {
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        formatter: (p: any) =>
+          `${p[0]?.name}<br/><b>₹ ${Number(p[0]?.value ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>`
+      },
+      grid: { left: 78, right: 72, top: 2, bottom: 2 },
+      xAxis: {
+        type: 'value',
+        splitLine: { lineStyle: { color: '#f2f4f7' } },
+        axisLabel: {
+          fontSize: 10,
+          color: '#98a2b3',
+          formatter: (v: number) => {
+            const a = Math.abs(v);
+            if (a >= 1e5) return `${Math.round(v / 1e3) / 100}L`;
+            if (a >= 1e3) return `${Math.round(v / 100) / 10}K`;
+            return String(Math.round(v));
+          }
+        }
+      },
+      yAxis: {
+        type: 'category',
+        inverse: true,
+        axisLabel: { fontSize: 10, color: '#475467' },
+        data: items.map((i) => i.name)
+      },
+      series: [
+        {
+          type: 'bar',
+          barMaxWidth: 11,
+          data: items.map((i) => ({ value: i.value, itemStyle: { color: i.color, borderRadius: [0, 3, 3, 0] } })),
+          label: {
+            show: true,
+            position: 'right',
+            fontSize: 9,
+            color: '#475467',
+            formatter: (p: any) =>
+              `₹ ${Number(p.value).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`
+          }
+        }
+      ]
     };
   });
 
@@ -545,6 +711,10 @@ export class RemunerationSummaryComponent implements OnInit {
       })
     );
   }
+}
+
+function round2(n: number): number {
+  return Math.round((Number(n) || 0) * 100) / 100;
 }
 
 function rowMatches(r: SummaryRow, q: string): boolean {

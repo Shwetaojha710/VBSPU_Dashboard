@@ -53,6 +53,69 @@
     </article>
   </div>
 
+  @if (view() === 'summary' || view() === 'approval') {
+    <section class="estimate" aria-label="Estimated remuneration from copies">
+      <header class="estimate__head">
+        <div class="estimate__titles">
+          <h2 class="estimate__title">Estimate Amount</h2>
+          <p class="estimate__sub">UG × ₹20 + PG × ₹25 + DA + TA + PS · Net = Gross − TDS − TWF</p>
+        </div>
+        <span class="estimate__badge" [attr.data-tone]="estimate().varianceTone">{{ estimate().coverageLabel }}</span>
+      </header>
+
+      <div class="estimate__strip">
+        <div class="estimate__cell">
+          <span class="estimate__label">UG · ×₹20</span>
+          <strong class="estimate__value">{{ estimate().ugCopies | number }}</strong>
+          <span class="estimate__hint">₹ {{ estimate().ugRem | number: '1.2-2' }}</span>
+        </div>
+        <div class="estimate__cell">
+          <span class="estimate__label">PG · ×₹25</span>
+          <strong class="estimate__value">{{ estimate().pgCopies | number }}</strong>
+          <span class="estimate__hint">₹ {{ estimate().pgRem | number: '1.2-2' }}</span>
+        </div>
+        <div class="estimate__cell">
+          <span class="estimate__label">Copy rem.</span>
+          <strong class="estimate__value">₹ {{ estimate().copyRem | number: '1.2-2' }}</strong>
+          <span class="estimate__hint">{{ estimate().totalCopies | number }} copies</span>
+        </div>
+        <div class="estimate__cell">
+          <span class="estimate__label">DA + TA + PS</span>
+          <strong class="estimate__value">₹ {{ estimate().allowances | number: '1.2-2' }}</strong>
+          <span class="estimate__hint"
+            >{{ estimate().da | number: '1.0-0' }} · {{ estimate().ta | number: '1.0-0' }} ·
+            {{ estimate().paperSetter | number: '1.0-0' }}</span
+          >
+        </div>
+        <div class="estimate__cell estimate__cell--focus">
+          <span class="estimate__label">Est. gross</span>
+          <strong class="estimate__value">₹ {{ estimate().estimatedGross | number: '1.2-2' }}</strong>
+          <span class="estimate__hint">Act. {{ estimate().actualGross | number: '1.2-2' }}</span>
+        </div>
+        <div class="estimate__cell estimate__cell--ok">
+          <span class="estimate__label">Est. net</span>
+          <strong class="estimate__value">₹ {{ estimate().estimatedNet | number: '1.2-2' }}</strong>
+          <span class="estimate__hint"
+            >Act. {{ estimate().actualNet | number: '1.2-2' }} · TDS
+            {{ estimate().actualTds | number: '1.2-2' }} · TWF
+            {{ estimate().actualTwf | number: '1.2-2' }}</span
+          >
+        </div>
+      </div>
+
+      <div class="estimate__charts">
+        <div class="estimate__chart">
+          <h3>UG vs PG</h3>
+          <div class="estimate__plot" [appEchart]="estimateSplitOptions()"></div>
+        </div>
+        <div class="estimate__chart">
+          <h3>Estimate vs actual</h3>
+          <div class="estimate__plot" [appEchart]="estimateCompareOptions()"></div>
+        </div>
+      </div>
+    </section>
+  }
+
   <form class="filters" (ngSubmit)="search()">
     <div class="field field--subject field--combo">
       <span>Subject</span>

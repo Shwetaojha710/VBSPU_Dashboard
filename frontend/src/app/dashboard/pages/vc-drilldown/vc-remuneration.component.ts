@@ -60,7 +60,7 @@ const STATUS_COLORS: Record<string, string> = { S: '#f59e0b', A: '#16a34a', D: '
   selector: 'app-vc-remuneration',
   imports: [RouterLink, EchartDirective],
   templateUrl: './vc-remuneration.component.html',
-  styleUrl: './vc-section.scss',
+  styleUrls: ['./vc-section.scss', './vc-remuneration.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class VcRemunerationComponent {
@@ -80,16 +80,41 @@ export class VcRemunerationComponent {
   protected readonly kpis = computed(() => {
     const k = this.data()?.kpis;
     return [
-      { label: 'Approved examiners', value: fmt(k?.approvedExaminers ?? 0), hint: 'payment approved', tone: 'blue' },
-      { label: 'Copies evaluated', value: fmt(k?.copies ?? 0), hint: 'UG + PG, approved examiners', tone: 'teal' },
-      { label: 'Gross amount', value: rupees(k?.grossAmount ?? 0), hint: 'before TDS & TWF', tone: 'violet' },
-      { label: 'TDS', value: rupees(k?.tds ?? 0), hint: 'income tax deducted', tone: 'red' },
-      { label: 'Net payable', value: rupees(k?.netAmount ?? 0), hint: 'after deductions', tone: 'green' },
+      {
+        label: 'Approved examiners',
+        value: fmt(k?.approvedExaminers ?? 0),
+        hint: 'bills with status Approved',
+        tone: 'blue',
+        focus: false
+      },
+      {
+        label: 'Copies evaluated',
+        value: fmt(k?.copies ?? 0),
+        hint: 'UG + PG on approved bills',
+        tone: 'teal',
+        focus: false
+      },
+      {
+        label: 'Gross amount',
+        value: rupees(k?.grossAmount ?? 0),
+        hint: 'after TWF · before TDS',
+        tone: 'violet',
+        focus: false
+      },
+      { label: 'TDS', value: rupees(k?.tds ?? 0), hint: 'income tax on approved bills', tone: 'red', focus: false },
+      {
+        label: 'Net payable',
+        value: rupees(k?.netAmount ?? 0),
+        hint: 'gross − TDS (approved)',
+        tone: 'green',
+        focus: true
+      },
       {
         label: 'Pending approval',
         value: fmt(k?.pendingExaminers ?? 0),
-        hint: `${rupees(k?.pendingAmount ?? 0)} net, sent not approved`,
-        tone: 'amber'
+        hint: `${rupees(k?.pendingAmount ?? 0)} net · sent to account`,
+        tone: 'amber',
+        focus: false
       }
     ];
   });

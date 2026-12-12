@@ -13,12 +13,12 @@
   <p class="notice">Remuneration records are not available for {{ year() }} — figures show 0.</p>
 }
 
-<div class="kpis">
+<div class="rem-strip" [class.rem-strip--busy]="loading()" aria-label="Remuneration summary">
   @for (k of kpis(); track k.label) {
-    <div class="kpi kpi--{{ k.tone }}">
-      <span class="kpi__label">{{ k.label }}</span>
-      <strong class="kpi__value">{{ k.value }}</strong>
-      <span class="kpi__hint">{{ k.hint }}</span>
+    <div class="rem-stat rem-stat--{{ k.tone }}" [class.rem-stat--focus]="k.focus">
+      <span class="rem-stat__label">{{ k.label }}</span>
+      <strong class="rem-stat__value">{{ k.value }}</strong>
+      <span class="rem-stat__hint">{{ k.hint }}</span>
     </div>
   }
 </div>
