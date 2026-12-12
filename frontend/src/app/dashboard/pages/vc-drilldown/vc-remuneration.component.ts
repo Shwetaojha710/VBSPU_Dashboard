@@ -27,7 +27,15 @@ interface SubjectRow {
 interface ExpenditureOverview {
   ugRate: number;
   pgRate: number;
-  copies: { codedUg: number; codedPg: number; evaluatedUg: number; evaluatedPg: number };
+  copies: {
+    codedUg: number;
+    codedPg: number;
+    scheduleUg?: number;
+    schedulePg?: number;
+    evaluatedUg: number;
+    evaluatedPg: number;
+    examDatesTotal?: number;
+  };
   totalBudget: number;
   actualExpenditure: number;
   totalPaid: number;
@@ -107,11 +115,14 @@ export class VcRemunerationComponent {
     const b = e?.breakdown;
     const ugRate = e?.ugRate ?? 20;
     const pgRate = e?.pgRate ?? 25;
+    const scheduleUg = c?.scheduleUg ?? c?.codedUg ?? 0;
+    const schedulePg = c?.schedulePg ?? c?.codedPg ?? 0;
+    const examDates = c?.examDatesTotal ?? 0;
     return [
       {
         label: 'Total Budget',
         value: rupees(e?.totalBudget ?? 0),
-        hint: `UG ${fmt(c?.codedUg ?? 0)} × ₹${ugRate} · PG ${fmt(c?.codedPg ?? 0)} × ₹${pgRate}`,
+        hint: `Exam Schedule (All${examDates ? ` · ${fmt(examDates)} dates` : ''}) · UG ${fmt(scheduleUg)} × ₹${ugRate} · PG ${fmt(schedulePg)} × ₹${pgRate}`,
         tone: 'blue'
       },
       {

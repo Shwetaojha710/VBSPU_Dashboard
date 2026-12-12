@@ -1,9 +1,11 @@
 const copyScanService = require('./copy-scan-status.service');
+const examScheduleService = require('./exam-schedule.service');
 
 /**
  * Evaluation expenditure overview (copy rem only this phase — no new TA/DA).
  *
- * Total Budget     = barcode-coded UG×20 + PG×25 (expected if all coded are evaluated)
+ * Total Budget     = Exam Schedule (All dates) UG copies × ₹20 + PG copies × ₹25
+ *                    (same totals as Exam Schedule page with Exam date = All)
  * Actual Spend     = received-after-eval UG×20 + PG×25 (live evaluated copies)
  * Total Paid       = payment-list RemunerationUG + RemunerationPG (completed payments)
  * Pending Payment  = max(0, Actual − Paid)
@@ -22,7 +24,15 @@ const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const emptyExpenditure = () => ({
   ugRate: UG_RATE,
   pgRate: PG_RATE,
-  copies: { codedUg: 0, codedPg: 0, evaluatedUg: 0, evaluatedPg: 0 },
+  copies: {
+    codedUg: 0,
+    codedPg: 0,
+    scheduleUg: 0,
+    schedulePg: 0,
+    evaluatedUg: 0,
+    evaluatedPg: 0,
+    examDatesTotal: 0,
+  },
   totalBudget: 0,
   actualExpenditure: 0,
   totalPaid: 0,
@@ -39,7 +49,7 @@ const emptyExpenditure = () => ({
   },
   notes: {
     budgetSource:
-      'Expected copy remuneration if all barcode-coded copies are evaluated (UG×20 + PG×25). No separate budget master in portal DB.',
+      'Exam Schedule (All exam dates) paper copies × rates (UG×₹20 + PG×₹25). Papers with 0 copies excluded.',
     actualSource:
       'Real-time evaluated copies (Lot_Allotment DateReceived / receivedAfterEval) × rates. DA/TA excluded this phase.',
     paidSource:
@@ -47,23 +57,51 @@ const emptyExpenditure = () => ({
   },
 });
 
+/** Sum UG/PG copies from Exam Schedule (All dates), skipping 0-copy papers. */
+const scheduleCopyTotals = async (year) => {
+  const schedule = await examScheduleService.getSchedule({
+    year,
+    date: 'all',
+    level: 'all',
+  });
+  let scheduleUg = 0;
+  let schedulePg = 0;
+  const dates = new Set();
+  for (const row of schedule.rows || []) {
+    const copies = num(row.totalStudents);
+    if (copies <= 0) continue;
+    const level = String(row.level || '').toUpperCase();
+    if (level === 'UG') scheduleUg += copies;
+    else if (level === 'PG') schedulePg += copies;
+    if (row.examDate) dates.add(String(row.examDate).slice(0, 10));
+  }
+  return {
+    scheduleUg,
+    schedulePg,
+    examDatesTotal: dates.size,
+    available: schedule.available !== false,
+  };
+};
+
 /**
  * @param {{ year?: string, paidRows?: Array<{ remunerationUg?: number, remunerationPg?: number }> }} opts
  */
 const buildExpenditureOverview = async ({ year = DEFAULT_YEAR, paidRows = [] } = {}) => {
   const y = String(year || DEFAULT_YEAR).trim() || DEFAULT_YEAR;
-  const [ugPipe, pgPipe] = await Promise.all([
+  const [ugPipe, pgPipe, schedule] = await Promise.all([
     copyScanService.getStatus({ year: y, level: 'ug' }),
     copyScanService.getStatus({ year: y, level: 'pg' }),
+    scheduleCopyTotals(y),
   ]);
 
-  const codedUg = num(ugPipe?.stages?.barcodeCoded);
-  const codedPg = num(pgPipe?.stages?.barcodeCoded);
+  const scheduleUg = num(schedule.scheduleUg);
+  const schedulePg = num(schedule.schedulePg);
   const evaluatedUg = num(ugPipe?.stages?.receivedAfterEval);
   const evaluatedPg = num(pgPipe?.stages?.receivedAfterEval);
 
-  const budgetUg = codedUg * UG_RATE;
-  const budgetPg = codedPg * PG_RATE;
+  // Budget from Exam Schedule (All dates) — matches Exam Schedule KPI Total Copies.
+  const budgetUg = scheduleUg * UG_RATE;
+  const budgetPg = schedulePg * PG_RATE;
   const actualUg = evaluatedUg * UG_RATE;
   const actualPg = evaluatedPg * PG_RATE;
 
@@ -83,7 +121,16 @@ const buildExpenditureOverview = async ({ year = DEFAULT_YEAR, paidRows = [] } =
 
   return {
     ...emptyExpenditure(),
-    copies: { codedUg, codedPg, evaluatedUg, evaluatedPg },
+    copies: {
+      // codedUg/codedPg kept as schedule aliases for older UI bindings
+      codedUg: scheduleUg,
+      codedPg: schedulePg,
+      scheduleUg,
+      schedulePg,
+      evaluatedUg,
+      evaluatedPg,
+      examDatesTotal: num(schedule.examDatesTotal),
+    },
     totalBudget,
     actualExpenditure,
     totalPaid,

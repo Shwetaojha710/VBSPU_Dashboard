@@ -73,7 +73,15 @@ interface SummaryRow {
 interface ExpenditureOverview {
   ugRate: number;
   pgRate: number;
-  copies: { codedUg: number; codedPg: number; evaluatedUg: number; evaluatedPg: number };
+  copies: {
+    codedUg: number;
+    codedPg: number;
+    scheduleUg?: number;
+    schedulePg?: number;
+    evaluatedUg: number;
+    evaluatedPg: number;
+    examDatesTotal?: number;
+  };
   totalBudget: number;
   actualExpenditure: number;
   totalPaid: number;
@@ -283,11 +291,16 @@ export class RemunerationSummaryComponent implements OnInit {
   protected readonly expenditureKpis = computed(() => {
     const e = this.expenditure();
     const c = e?.copies;
+    const ugRate = e?.ugRate ?? 20;
+    const pgRate = e?.pgRate ?? 25;
+    const scheduleUg = c?.scheduleUg ?? c?.codedUg ?? 0;
+    const schedulePg = c?.schedulePg ?? c?.codedPg ?? 0;
+    const examDates = c?.examDatesTotal ?? 0;
     return [
       {
         label: 'Total Budget',
         value: e?.totalBudget ?? 0,
-        hint: `Expected · coded ${((c?.codedUg ?? 0) + (c?.codedPg ?? 0)).toLocaleString('en-IN')} × rates`,
+        hint: `Exam Schedule (All${examDates ? ` · ${examDates.toLocaleString('en-IN')} dates` : ''}) · UG ${scheduleUg.toLocaleString('en-IN')} × ₹${ugRate} · PG ${schedulePg.toLocaleString('en-IN')} × ₹${pgRate}`,
         tone: 'blue'
       },
       {

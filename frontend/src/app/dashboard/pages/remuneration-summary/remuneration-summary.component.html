@@ -59,8 +59,10 @@
         <div>
           <h2 class="spend__title">Evaluation Expenditure Overview</h2>
           <p class="spend__sub">
-            Copy rem · UG × ₹{{ expenditure()?.ugRate || 20 }} + PG × ₹{{ expenditure()?.pgRate || 25 }} · Balance ₹
-            {{ (expenditure()?.budgetBalance || 0) | number: '1.0-0' }} · Utilized
+            Total Budget = Exam Schedule (All dates) · UG × ₹{{ expenditure()?.ugRate || 20 }} + PG × ₹{{
+              expenditure()?.pgRate || 25
+            }}
+            · Balance ₹ {{ (expenditure()?.budgetBalance || 0) | number: '1.0-0' }} · Utilized
             {{ expenditure()?.utilizationPct || 0 }}%
           </p>
         </div>
