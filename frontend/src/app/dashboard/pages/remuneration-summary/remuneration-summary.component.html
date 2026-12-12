@@ -54,28 +54,92 @@
   </div>
 
   @if (view() === 'summary' || view() === 'approval') {
-    <section class="spend" aria-label="Evaluation expenditure overview">
+    <section class="spend" aria-label="Expenditure overview">
       <header class="spend__head">
         <div>
-          <h2 class="spend__title">Evaluation Expenditure Overview</h2>
+          <h2 class="spend__title">Expenditure Overview</h2>
           <p class="spend__sub">
-            Total Budget = Exam Schedule (All dates) · UG × ₹{{ expenditure()?.ugRate || 20 }} + PG × ₹{{
+            Budget from Exam Schedule (All) · UG × ₹{{ expenditure()?.ugRate || 20 }} + PG × ₹{{
               expenditure()?.pgRate || 25
             }}
-            · Balance ₹ {{ (expenditure()?.budgetBalance || 0) | number: '1.0-0' }} · Utilized
-            {{ expenditure()?.utilizationPct || 0 }}%
+            · Paid = copy rem only
           </p>
         </div>
       </header>
-      <div class="spend__strip">
-        @for (k of expenditureKpis(); track k.label) {
-          <div class="spend__cell spend__cell--{{ k.tone }}">
-            <span class="spend__label">{{ k.label }}</span>
-            <strong class="spend__value">₹ {{ k.value | number: '1.0-0' }}</strong>
-            <span class="spend__hint">{{ k.hint }}</span>
-          </div>
+      <div class="spend__strip" [class.spend__strip--busy]="loading()">
+        @for (k of expenditureKpis(); track k.key) {
+          @if (k.clickable) {
+            <button
+              type="button"
+              class="spend__cell spend__cell--{{ k.tone }} spend__cell--clickable"
+              [class.spend__cell--active]="budgetDetailOpen()"
+              (click)="onSpendKpiClick(k.key)"
+              [attr.aria-expanded]="budgetDetailOpen()"
+            >
+              <span class="spend__label">{{ k.label }}</span>
+              <strong class="spend__value">₹ {{ k.value | number: '1.0-0' }}</strong>
+              <span class="spend__hint">{{ k.hint }}</span>
+            </button>
+          } @else {
+            <div class="spend__cell spend__cell--{{ k.tone }}">
+              <span class="spend__label">{{ k.label }}</span>
+              <strong class="spend__value">
+                @if (k.isPct) {
+                  {{ k.value }}%
+                } @else {
+                  ₹ {{ k.value | number: '1.0-0' }}
+                }
+              </strong>
+              <span class="spend__hint">{{ k.hint }}</span>
+            </div>
+          }
         }
       </div>
+
+      @if (budgetDetailOpen()) {
+        <div class="spend__detail" aria-label="Total Budget UG PG breakdown">
+          <header class="spend__detail-head">
+            <div>
+              <h3 class="spend__detail-title">Total Budget · UG vs PG</h3>
+              <p class="spend__detail-sub">
+                Exam Schedule · All dates
+                @if (budgetDetail().examDates) {
+                  ({{ budgetDetail().examDates }})
+                }
+                · 0-copy papers excluded
+              </p>
+            </div>
+            <button type="button" class="spend__detail-close" (click)="budgetDetailOpen.set(false)">Close</button>
+          </header>
+          <div class="spend__detail-grid">
+            <div class="spend__detail-side">
+              <div class="spend__pill spend__pill--ug">
+                <span class="spend__pill-kicker">UG · × ₹{{ budgetDetail().ugRate }}</span>
+                <strong class="spend__pill-amount">₹ {{ budgetDetail().ugAmount | number: '1.0-0' }}</strong>
+                <span class="spend__pill-meta">{{ budgetDetail().ugCopies | number }} copies</span>
+              </div>
+              <div class="spend__pill spend__pill--pg">
+                <span class="spend__pill-kicker">PG · × ₹{{ budgetDetail().pgRate }}</span>
+                <strong class="spend__pill-amount">₹ {{ budgetDetail().pgAmount | number: '1.0-0' }}</strong>
+                <span class="spend__pill-meta">{{ budgetDetail().pgCopies | number }} copies</span>
+              </div>
+              <div class="spend__pill spend__pill--total">
+                <span class="spend__pill-kicker">Total Budget</span>
+                <strong class="spend__pill-amount">₹ {{ budgetDetail().total | number: '1.0-0' }}</strong>
+                <span class="spend__pill-meta">UG + PG</span>
+              </div>
+            </div>
+            <article class="spend__detail-chart">
+              <h4>Bar graph</h4>
+              <div class="spend__plot spend__plot--detail" [appEchart]="budgetUgPgBarOptions()"></div>
+            </article>
+            <article class="spend__detail-chart">
+              <h4>Pie chart</h4>
+              <div class="spend__plot spend__plot--detail" [appEchart]="budgetUgPgPieOptions()"></div>
+            </article>
+          </div>
+        </div>
+      }
     </section>
 
     <section class="estimate" aria-label="Estimated remuneration from copies">

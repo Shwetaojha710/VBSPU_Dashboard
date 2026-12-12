@@ -88,6 +88,14 @@ interface ExpenditureOverview {
   pendingPayment: number;
   budgetBalance: number;
   utilizationPct: number;
+  breakdown?: {
+    budgetUg: number;
+    budgetPg: number;
+    actualUg: number;
+    actualPg: number;
+    paidUg: number;
+    paidPg: number;
+  };
 }
 
 interface ReportResponse {
@@ -137,6 +145,7 @@ export class RemunerationSummaryComponent implements OnInit {
     netAmount: 0
   });
   protected readonly expenditure = signal<ExpenditureOverview | null>(null);
+  protected readonly budgetDetailOpen = signal(false);
   protected readonly view = signal<SummaryView>('summary');
   protected readonly emptyMessage = signal('No approved record found.');
   protected readonly loadingFilters = signal(true);
@@ -291,38 +300,139 @@ export class RemunerationSummaryComponent implements OnInit {
   protected readonly expenditureKpis = computed(() => {
     const e = this.expenditure();
     const c = e?.copies;
+    const b = e?.breakdown;
     const ugRate = e?.ugRate ?? 20;
     const pgRate = e?.pgRate ?? 25;
     const scheduleUg = c?.scheduleUg ?? c?.codedUg ?? 0;
     const schedulePg = c?.schedulePg ?? c?.codedPg ?? 0;
-    const examDates = c?.examDatesTotal ?? 0;
+    const paidCopy = e?.totalPaid ?? 0;
+    const gross = this.filteredSummary().grossAmount || 0;
+    const allowGap = Math.max(0, Math.round((gross - paidCopy) * 100) / 100);
     return [
       {
+        key: 'budget',
         label: 'Total Budget',
         value: e?.totalBudget ?? 0,
-        hint: `Exam Schedule (All${examDates ? ` · ${examDates.toLocaleString('en-IN')} dates` : ''}) · UG ${scheduleUg.toLocaleString('en-IN')} × ₹${ugRate} · PG ${schedulePg.toLocaleString('en-IN')} × ₹${pgRate}`,
-        tone: 'blue'
+        hint: `UG ${scheduleUg.toLocaleString('en-IN')} · PG ${schedulePg.toLocaleString('en-IN')} · tap for chart`,
+        tone: 'blue',
+        clickable: true
       },
       {
+        key: 'actual',
         label: 'Actual Expenditure',
         value: e?.actualExpenditure ?? 0,
-        hint: `Evaluated ${((c?.evaluatedUg ?? 0) + (c?.evaluatedPg ?? 0)).toLocaleString('en-IN')} · UG/PG rates`,
-        tone: 'violet'
+        hint: `UG ₹ ${(b?.actualUg ?? 0).toLocaleString('en-IN')} · PG ₹ ${(b?.actualPg ?? 0).toLocaleString('en-IN')}`,
+        tone: 'violet',
+        clickable: false
       },
       {
+        key: 'paid',
         label: 'Total Paid',
-        value: e?.totalPaid ?? 0,
-        hint: 'Bank payment list · copy rem.',
-        tone: 'green'
+        value: paidCopy,
+        hint: `Copy rem · +DA/TA in Gross ₹ ${allowGap.toLocaleString('en-IN')}`,
+        tone: 'green',
+        clickable: false
       },
       {
+        key: 'pending',
         label: 'Pending Payment',
         value: e?.pendingPayment ?? 0,
         hint: 'Actual − Paid',
-        tone: 'amber'
+        tone: 'amber',
+        clickable: false
+      },
+      {
+        key: 'balance',
+        label: 'Budget Balance',
+        value: e?.budgetBalance ?? 0,
+        hint: 'Budget − Actual',
+        tone: 'teal',
+        clickable: false
+      },
+      {
+        key: 'util',
+        label: 'Budget Utilization',
+        value: e?.utilizationPct ?? 0,
+        hint: 'Actual ÷ Budget',
+        tone: 'indigo',
+        clickable: false,
+        isPct: true
       }
     ];
   });
+
+  protected readonly budgetDetail = computed(() => {
+    const e = this.expenditure();
+    const c = e?.copies;
+    const b = e?.breakdown;
+    const ugRate = e?.ugRate ?? 20;
+    const pgRate = e?.pgRate ?? 25;
+    const ugCopies = c?.scheduleUg ?? c?.codedUg ?? 0;
+    const pgCopies = c?.schedulePg ?? c?.codedPg ?? 0;
+    return {
+      ugRate,
+      pgRate,
+      ugCopies,
+      pgCopies,
+      ugAmount: b?.budgetUg ?? ugCopies * ugRate,
+      pgAmount: b?.budgetPg ?? pgCopies * pgRate,
+      total: e?.totalBudget ?? 0,
+      examDates: c?.examDatesTotal ?? 0
+    };
+  });
+
+  protected readonly budgetUgPgPieOptions = computed((): EChartsOption => {
+    const d = this.budgetDetail();
+    const totalLabel = `₹ ${Number(d.total || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+    return {
+      color: ['#2563eb', '#6d28d9'],
+      tooltip: {
+        trigger: 'item',
+        formatter: (p: any) =>
+          `${p.name}<br/><b>₹ ${Number(p.value || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</b> (${p.percent}%)`
+      },
+      legend: { bottom: 2, itemWidth: 8, itemHeight: 8, textStyle: { fontSize: 11 }, data: ['UG', 'PG'] },
+      title: {
+        text: totalLabel,
+        subtext: 'Budget',
+        left: 'center',
+        top: '36%',
+        textStyle: { fontSize: 15, fontWeight: 700, color: '#1d2939' },
+        subtextStyle: { fontSize: 11, color: '#667085' }
+      },
+      series: [
+        {
+          type: 'pie',
+          radius: ['46%', '70%'],
+          center: ['50%', '44%'],
+          label: {
+            show: true,
+            formatter: (p: any) => `${p.percent}%`,
+            fontSize: 11,
+            fontWeight: 600,
+            color: '#344054'
+          },
+          data: [
+            { name: 'UG', value: d.ugAmount },
+            { name: 'PG', value: d.pgAmount }
+          ]
+        }
+      ]
+    };
+  });
+
+  protected readonly budgetUgPgBarOptions = computed((): EChartsOption => {
+    const d = this.budgetDetail();
+    return spendBarOptions([
+      { name: 'UG', value: d.ugAmount, color: '#2563eb' },
+      { name: 'PG', value: d.pgAmount, color: '#6d28d9' }
+    ]);
+  });
+
+  protected onSpendKpiClick(key: string): void {
+    if (key !== 'budget') return;
+    this.budgetDetailOpen.update((open) => !open);
+  }
 
   /** Budget / Actual / Paid / Pending from live evaluation expenditure. */
   protected readonly estimateCompareOptions = computed((): EChartsOption => {
@@ -537,6 +647,7 @@ export class RemunerationSummaryComponent implements OnInit {
           res.summary ?? { approvedExaminers: 0, grossAmount: 0, tds: 0, netAmount: 0 }
         );
         this.expenditure.set(res.expenditure ?? null);
+        this.budgetDetailOpen.set(false);
         this.emptyMessage.set(res.emptyMessage || 'No approved record found.');
         this.loading.set(false);
       },
@@ -783,6 +894,61 @@ export class RemunerationSummaryComponent implements OnInit {
       })
     );
   }
+}
+
+function shortIndian(v: number): string {
+  const a = Math.abs(v);
+  if (a >= 1e5) return `${Math.round(v / 1e3) / 100}L`;
+  if (a >= 1e3) return `${Math.round(v / 100) / 10}K`;
+  return String(Math.round(v));
+}
+
+function spendBarOptions(items: { name: string; value: number; color: string }[]): EChartsOption {
+  const max = Math.max(...items.map((i) => i.value), 1);
+  return {
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      formatter: (p: any) =>
+        `${p[0]?.name}<br/><b>₹ ${Number(p[0]?.value ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</b>`
+    },
+    grid: { left: 48, right: 12, top: 8, bottom: 20, containLabel: true },
+    xAxis: {
+      type: 'value',
+      splitLine: { lineStyle: { color: '#f2f4f7' } },
+      axisLabel: { fontSize: 10, color: '#98a2b3', formatter: (v: number) => shortIndian(v) }
+    },
+    yAxis: {
+      type: 'category',
+      inverse: true,
+      axisTick: { show: false },
+      axisLine: { show: false },
+      axisLabel: { fontSize: 11, fontWeight: 600, color: '#344054', margin: 8 },
+      data: items.map((i) => i.name)
+    },
+    series: [
+      {
+        type: 'bar',
+        barMaxWidth: 22,
+        data: items.map((i) => {
+          const tiny = i.value > 0 && i.value / max < 0.18;
+          return {
+            value: i.value,
+            itemStyle: { color: i.color, borderRadius: [0, 4, 4, 0] },
+            label: {
+              show: true,
+              position: tiny ? 'right' : 'insideRight',
+              distance: 4,
+              color: tiny ? '#344054' : '#fff',
+              fontSize: 10,
+              fontWeight: 600,
+              formatter: () => `₹ ${shortIndian(i.value)}`
+            }
+          };
+        })
+      }
+    ]
+  };
 }
 
 function round2(n: number): number {

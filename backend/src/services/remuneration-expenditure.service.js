@@ -5,11 +5,13 @@ const examScheduleService = require('./exam-schedule.service');
  * Evaluation expenditure overview (copy rem only this phase — no new TA/DA).
  *
  * Total Budget     = Exam Schedule (All dates) UG copies × ₹20 + PG copies × ₹25
- *                    (same totals as Exam Schedule page with Exam date = All)
  * Actual Spend     = received-after-eval UG×20 + PG×25 (live evaluated copies)
- * Total Paid       = payment-list RemunerationUG + RemunerationPG (completed payments)
+ * Total Paid       = payment-list RemunerationUG + RemunerationPG (copy rem only)
  * Pending Payment  = max(0, Actual − Paid)
  * Budget Balance   = Budget − Actual
+ *
+ * Note: Gross Amount on bills = copy rem + DA + TA (− TWF). Total Paid here is copy rem only,
+ * so Gross and Total Paid will differ by DA+TA.
  *
  * Reused by VC remuneration drill-down and Remuneration Summary.
  */
@@ -53,7 +55,7 @@ const emptyExpenditure = () => ({
     actualSource:
       'Real-time evaluated copies (Lot_Allotment DateReceived / receivedAfterEval) × rates. DA/TA excluded this phase.',
     paidSource:
-      'Proc_ExaminerPaymentList copy remuneration (Remuneration UG+PG) for completed payment records.',
+      'Proc_ExaminerPaymentList copy remuneration (Remuneration UG+PG) only — excludes DA/TA included in Gross Amount.',
   },
 });
 
@@ -99,7 +101,6 @@ const buildExpenditureOverview = async ({ year = DEFAULT_YEAR, paidRows = [] } =
   const evaluatedUg = num(ugPipe?.stages?.receivedAfterEval);
   const evaluatedPg = num(pgPipe?.stages?.receivedAfterEval);
 
-  // Budget from Exam Schedule (All dates) — matches Exam Schedule KPI Total Copies.
   const budgetUg = scheduleUg * UG_RATE;
   const budgetPg = schedulePg * PG_RATE;
   const actualUg = evaluatedUg * UG_RATE;
@@ -122,7 +123,6 @@ const buildExpenditureOverview = async ({ year = DEFAULT_YEAR, paidRows = [] } =
   return {
     ...emptyExpenditure(),
     copies: {
-      // codedUg/codedPg kept as schedule aliases for older UI bindings
       codedUg: scheduleUg,
       codedPg: schedulePg,
       scheduleUg,

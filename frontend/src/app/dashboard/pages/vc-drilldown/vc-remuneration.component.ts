@@ -1,3 +1,4 @@
+import { DecimalPipe } from '@angular/common';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -88,7 +89,7 @@ const STATUS_COLORS: Record<string, string> = { S: '#f59e0b', A: '#16a34a', D: '
 /** VC drill-down section: examiner remuneration (approved payments, approval status, subject-wise). */
 @Component({
   selector: 'app-vc-remuneration',
-  imports: [RouterLink, EchartDirective],
+  imports: [RouterLink, DecimalPipe, EchartDirective],
   templateUrl: './vc-remuneration.component.html',
   styleUrls: ['./vc-section.scss', './vc-remuneration.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -108,6 +109,8 @@ export class VcRemunerationComponent {
   protected readonly rupees = rupees;
 
   protected readonly expenditure = computed(() => this.data()?.expenditure ?? null);
+  /** Click Total Budget → show Exam Schedule UG/PG split. */
+  protected readonly budgetDetailOpen = signal(false);
 
   protected readonly expenditureKpis = computed(() => {
     const e = this.expenditure();
@@ -117,46 +120,139 @@ export class VcRemunerationComponent {
     const pgRate = e?.pgRate ?? 25;
     const scheduleUg = c?.scheduleUg ?? c?.codedUg ?? 0;
     const schedulePg = c?.schedulePg ?? c?.codedPg ?? 0;
-    const examDates = c?.examDatesTotal ?? 0;
+    const paidCopy = e?.totalPaid ?? 0;
+    const gross = this.data()?.kpis?.grossAmount ?? 0;
+    const allowGap = Math.max(0, roundMoney(gross - paidCopy));
     return [
       {
+        key: 'budget',
         label: 'Total Budget',
         value: rupees(e?.totalBudget ?? 0),
-        hint: `Exam Schedule (All${examDates ? ` · ${fmt(examDates)} dates` : ''}) · UG ${fmt(scheduleUg)} × ₹${ugRate} · PG ${fmt(schedulePg)} × ₹${pgRate}`,
-        tone: 'blue'
+        hint: `UG ${fmt(scheduleUg)} · PG ${fmt(schedulePg)} · tap for chart`,
+        tone: 'blue',
+        clickable: true
       },
       {
+        key: 'actual',
         label: 'Actual Expenditure',
         value: rupees(e?.actualExpenditure ?? 0),
         hint: `UG ${rupees(b?.actualUg ?? 0)} · PG ${rupees(b?.actualPg ?? 0)}`,
-        tone: 'violet'
+        tone: 'violet',
+        clickable: false
       },
       {
+        key: 'paid',
         label: 'Total Paid',
-        value: rupees(e?.totalPaid ?? 0),
-        hint: 'Payment-list copy rem.',
-        tone: 'green'
+        value: rupees(paidCopy),
+        hint: `Copy rem · +DA/TA in Gross ₹ ${fmt(allowGap)}`,
+        tone: 'green',
+        clickable: false
       },
       {
+        key: 'pending',
         label: 'Pending Payment',
         value: rupees(e?.pendingPayment ?? 0),
         hint: 'Actual − Paid',
-        tone: 'amber'
+        tone: 'amber',
+        clickable: false
       },
       {
+        key: 'balance',
         label: 'Budget Balance',
         value: rupees(e?.budgetBalance ?? 0),
         hint: 'Budget − Actual',
-        tone: 'teal'
+        tone: 'teal',
+        clickable: false
       },
       {
+        key: 'util',
         label: 'Budget Utilization',
         value: `${e?.utilizationPct ?? 0}%`,
         hint: 'Actual ÷ Budget',
-        tone: 'indigo'
+        tone: 'indigo',
+        clickable: false
       }
     ];
   });
+
+  protected readonly budgetDetail = computed(() => {
+    const e = this.expenditure();
+    const c = e?.copies;
+    const b = e?.breakdown;
+    const ugRate = e?.ugRate ?? 20;
+    const pgRate = e?.pgRate ?? 25;
+    const ugCopies = c?.scheduleUg ?? c?.codedUg ?? 0;
+    const pgCopies = c?.schedulePg ?? c?.codedPg ?? 0;
+    return {
+      ugRate,
+      pgRate,
+      ugCopies,
+      pgCopies,
+      ugAmount: b?.budgetUg ?? ugCopies * ugRate,
+      pgAmount: b?.budgetPg ?? pgCopies * pgRate,
+      total: e?.totalBudget ?? 0,
+      examDates: c?.examDatesTotal ?? 0
+    };
+  });
+
+  /** Pie chart — Total Budget UG vs PG amount share. */
+  protected readonly budgetUgPgPieOptions = computed((): EChartsOption => {
+    const d = this.budgetDetail();
+    return {
+      color: ['#2563eb', '#6d28d9'],
+      tooltip: {
+        trigger: 'item',
+        formatter: (p: any) => `${p.name}<br/><b>${rupees(p.value)}</b> (${p.percent}%)`
+      },
+      legend: {
+        bottom: 2,
+        itemWidth: 8,
+        itemHeight: 8,
+        textStyle: { fontSize: 11 },
+        data: ['UG', 'PG']
+      },
+      title: {
+        text: rupees(d.total),
+        subtext: 'Budget',
+        left: 'center',
+        top: '36%',
+        textStyle: { fontSize: 15, fontWeight: 700, color: '#1d2939' },
+        subtextStyle: { fontSize: 11, color: '#667085' }
+      },
+      series: [
+        {
+          type: 'pie',
+          radius: ['46%', '70%'],
+          center: ['50%', '44%'],
+          label: {
+            show: true,
+            formatter: (p: any) => `${p.percent}%`,
+            fontSize: 11,
+            fontWeight: 600,
+            color: '#344054'
+          },
+          data: [
+            { name: 'UG', value: d.ugAmount },
+            { name: 'PG', value: d.pgAmount }
+          ]
+        }
+      ]
+    };
+  });
+
+  /** Bar graph — UG / PG amounts only (cleaner scale). */
+  protected readonly budgetUgPgBarOptions = computed((): EChartsOption => {
+    const d = this.budgetDetail();
+    return spendBarOptions([
+      { name: 'UG', value: d.ugAmount, color: '#2563eb' },
+      { name: 'PG', value: d.pgAmount, color: '#6d28d9' }
+    ]);
+  });
+
+  protected onSpendKpiClick(key: string): void {
+    if (key !== 'budget') return;
+    this.budgetDetailOpen.update((open) => !open);
+  }
 
   /** Budget vs Actual Expenditure */
   protected readonly budgetVsActualOptions = computed((): EChartsOption => {
@@ -275,7 +371,7 @@ export class VcRemunerationComponent {
       {
         label: 'Gross amount',
         value: rupees(k?.grossAmount ?? 0),
-        hint: 'after TWF · before TDS',
+        hint: 'Copy rem + DA + TA (− TWF) · not same as Total Paid',
         tone: 'violet',
         focus: false
       },
@@ -496,6 +592,7 @@ export class VcRemunerationComponent {
     this.loading.set(true);
     this.error.set('');
     this.subject.set(null);
+    this.budgetDetailOpen.set(false);
     this.sub = this.http
       .get<RemunerationResponse>(`${environment.apiUrl}/dashboard/vc-remuneration`, { params: new HttpParams().set('year', year) })
       .subscribe({
@@ -510,6 +607,10 @@ export class VcRemunerationComponent {
         }
       });
   }
+}
+
+function roundMoney(n: number): number {
+  return Math.round((Number(n) || 0) * 100) / 100;
 }
 
 /** Horizontal spend bars — room for Y labels; tiny bars get outside labels so text isn't clipped. */
