@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { environment } from '../../../../environments/environment';
 import { upcomingExamDates } from '../../data/exam-dates';
+import { DashboardStore } from '../../data/dashboard-store.service';
 
 interface SummaryCards {
   totalAttendance: number;
@@ -46,6 +47,9 @@ interface VerificationRow {
 }
 
 interface ReportResponse {
+  year?: string;
+  database?: string;
+  available?: boolean;
   sessionId?: number;
   summary: SummaryCards;
   userWise?: UserWiseRow[];
@@ -76,7 +80,13 @@ const emptySummary = (): SummaryCards => ({
 })
 export class AttendanceVerificationSummaryComponent implements OnInit {
   private readonly http = inject(HttpClient);
+  private readonly store = inject(DashboardStore);
 
+  protected readonly years = this.store.years;
+  protected readonly year = this.store.year;
+  /** False when the selected year's database has no ExamAttendance rows (e.g. PU_2026). */
+  protected readonly available = signal(true);
+  protected readonly database = computed(() => `PU_${this.year()}`);
   protected readonly examDates = signal<string[]>([]);
   protected readonly verifiedDates = signal<string[]>([]);
   protected readonly rows = signal<VerificationRow[]>([]);
@@ -129,14 +139,33 @@ export class AttendanceVerificationSummaryComponent implements OnInit {
   );
 
   ngOnInit(): void {
+    this.loadFilters();
+  }
+
+  protected onYearChange(value: string): void {
+    if (value === this.year()) return;
+    this.store.setYear(value);
+    this.filters = { examDate: '', verifiedDate: '', courseTypeId: 0, status: '' };
+    this.searchQuery.set('');
+    this.page.set(1);
+    this.loadFilters();
+  }
+
+  private loadFilters(): void {
+    this.loadingFilters.set(true);
+    this.error.set('');
+    const params = new HttpParams().set('year', this.year());
     this.http
       .get<{
         examDates: string[];
         verifiedDates: string[];
+        available?: boolean;
+        database?: string;
         defaultExamDate: string | null;
-      }>(`${environment.apiUrl}/dashboard/attendance-verification-summary/filters`)
+      }>(`${environment.apiUrl}/dashboard/attendance-verification-summary/filters`, { params })
       .subscribe({
         next: (res) => {
+          this.available.set(res.available !== false);
           this.examDates.set(upcomingExamDates(res.examDates ?? []));
           this.verifiedDates.set(res.verifiedDates ?? []);
           this.filters.examDate = '';
@@ -145,6 +174,7 @@ export class AttendanceVerificationSummaryComponent implements OnInit {
         },
         error: () => {
           this.loadingFilters.set(false);
+          this.available.set(false);
           this.error.set('Could not load filter options.');
         }
       });
@@ -282,6 +312,7 @@ export class AttendanceVerificationSummaryComponent implements OnInit {
 
     const pageSizeParam = this.pageSize() === 0 ? 'all' : String(this.effectivePageSize());
     let params = new HttpParams()
+      .set('year', this.year())
       .set('page', String(this.page()))
       .set('pageSize', pageSizeParam);
     if (this.filters.examDate) params = params.set('examDate', this.filters.examDate);
@@ -295,6 +326,7 @@ export class AttendanceVerificationSummaryComponent implements OnInit {
       .get<ReportResponse>(`${environment.apiUrl}/dashboard/attendance-verification-summary`, { params })
       .subscribe({
         next: (res) => {
+          this.available.set(res.available !== false);
           this.summary.set(res.summary ?? emptySummary());
           this.userWise.set(res.userWise ?? []);
           this.rows.set(res.rows ?? []);

@@ -245,7 +245,7 @@ const updateExamRemunerationAllowance = async (_req, res) => {
 
 const getAttendanceVerificationFilters = async (req, res, next) => {
   try {
-    res.status(200).json(await attendanceVerificationSummaryService.getFilters());
+    res.status(200).json(await attendanceVerificationSummaryService.getFilters({ year: req.query.year }));
   } catch (err) {
     console.error('Attendance verification filters failed:', err.message);
     next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
@@ -256,6 +256,7 @@ const getAttendanceVerificationSummary = async (req, res, next) => {
   try {
     res.status(200).json(
       await attendanceVerificationSummaryService.getReport({
+        year: req.query.year,
         examDate: req.query.examDate,
         verifiedDate: req.query.verifiedDate,
         courseTypeId: req.query.courseTypeId,

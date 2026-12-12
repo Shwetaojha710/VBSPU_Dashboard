@@ -9,7 +9,27 @@
   <a class="page__link" routerLink="/">← Back to Overview</a>
   <h1 class="page__title">Attendance Verification Summary</h1>
 
+  @if (!available() && !busy()) {
+    <p class="year-notice" role="status">
+      {{ database() }} has no attendance verification data for {{ year() }} — figures show 0.
+    </p>
+  }
+
   <form class="filters" (ngSubmit)="search()">
+    <label class="field">
+      <span>Year</span>
+      <select
+        name="year"
+        [ngModel]="year()"
+        (ngModelChange)="onYearChange($event)"
+        [disabled]="loadingFilters()"
+        aria-label="Session year"
+      >
+        @for (y of years; track y) {
+          <option [ngValue]="y">{{ y }}</option>
+        }
+      </select>
+    </label>
     <label class="field">
       <span>Course Type</span>
       <select name="courseTypeId" [(ngModel)]="filters.courseTypeId" (ngModelChange)="onFilterChange()">
