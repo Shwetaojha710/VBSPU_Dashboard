@@ -107,6 +107,25 @@ const nodalCache = memo();
 
 const STATUS_LABELS = { S: 'Sent (pending)', A: 'Approved', D: 'Declined', C: 'Draft' };
 
+const emptyCopyEstimate = () => ({
+  ugRate: UG_RATE,
+  pgRate: PG_RATE,
+  /** All evaluated copies (UG+PG) — like attendance “all dates” copy sum. */
+  totalCopies: 0,
+  evaluatedUg: 0,
+  evaluatedPg: 0,
+  /** Copies already in approval / payment (done). */
+  inApprovalUg: 0,
+  inApprovalPg: 0,
+  inApprovalCopies: 0,
+  /** Remaining = evaluated − in-approval → estimate. */
+  ugCopies: 0,
+  pgCopies: 0,
+  ugCost: 0,
+  pgCost: 0,
+  estimatedAmount: 0,
+});
+
 const emptyRemuneration = (year) => ({
   year,
   available: false,
@@ -114,6 +133,7 @@ const emptyRemuneration = (year) => ({
   status: Object.entries(STATUS_LABELS).map(([code, label]) => ({ code, label, examiners: 0, amount: 0 })),
   breakdown: { remunerationUg: 0, remunerationPg: 0, paperSetter: 0, da: 0, ta: 0, tds: 0, twf: 0, netAmount: 0 },
   expenditure: emptyExpenditure(),
+  copyEstimate: emptyCopyEstimate(),
   subjects: [],
   natures: [],
   days: [],
@@ -157,6 +177,21 @@ const loadRemuneration = async (year) => {
   let copies = 0;
   let paidUg = 0;
   let paidPg = 0;
+  let inApprovalUg = 0;
+  let inApprovalPg = 0;
+
+  // Paid / approved payment-list copies → already through approval.
+  for (const r of rows) {
+    inApprovalUg += num(r.totalCopiesUg);
+    inApprovalPg += num(r.totalCopiesPg);
+  }
+
+  // Pending / sent-to-account (S) also count as “in approval”, not estimate.
+  for (const r of approvals) {
+    if (r.status !== 'S') continue;
+    inApprovalUg += num(r.totalCopiesUg);
+    inApprovalPg += num(r.totalCopiesPg);
+  }
 
   for (const r of rows) {
     const rowCopies = num(r.totalCopiesUg) + num(r.totalCopiesPg);
@@ -207,6 +242,26 @@ const loadRemuneration = async (year) => {
   const budgetBalance = round2(totalBudget - actualExpenditure);
   const utilizationPct = totalBudget > 0 ? round2((actualExpenditure / totalBudget) * 100) : 0;
 
+  // Estimate = evaluated copies not yet in approval/payment (UG×20 + PG×25).
+  const estUg = Math.max(0, evaluatedUg - inApprovalUg);
+  const estPg = Math.max(0, evaluatedPg - inApprovalPg);
+  const ugCost = round2(estUg * UG_RATE);
+  const pgCost = round2(estPg * PG_RATE);
+  const copyEstimate = {
+    ...emptyCopyEstimate(),
+    totalCopies: evaluatedUg + evaluatedPg,
+    evaluatedUg,
+    evaluatedPg,
+    inApprovalUg,
+    inApprovalPg,
+    inApprovalCopies: inApprovalUg + inApprovalPg,
+    ugCopies: estUg,
+    pgCopies: estPg,
+    ugCost,
+    pgCost,
+    estimatedAmount: round2(ugCost + pgCost),
+  };
+
   let cumulative = 0;
   return {
     year,
@@ -240,6 +295,7 @@ const loadRemuneration = async (year) => {
         paidPg: round2(paidPg),
       },
     },
+    copyEstimate,
     subjects: [...subjects.values()]
       .sort((a, b) => b.netAmount - a.netAmount)
       .map((s) => ({ ...s, rows: s.rows.sort((a, b) => b.netAmount - a.netAmount) })),

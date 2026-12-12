@@ -1,3 +1,4 @@
+import { DecimalPipe } from '@angular/common';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -69,6 +70,22 @@ interface RemunerationResponse {
     netAmount: number;
   };
   expenditure?: ExpenditureOverview;
+  /** Remaining evaluated copies (not yet in approval) × UG/PG rates. */
+  copyEstimate?: {
+    ugRate: number;
+    pgRate: number;
+    totalCopies: number;
+    evaluatedUg: number;
+    evaluatedPg: number;
+    inApprovalUg: number;
+    inApprovalPg: number;
+    inApprovalCopies: number;
+    ugCopies: number;
+    pgCopies: number;
+    ugCost: number;
+    pgCost: number;
+    estimatedAmount: number;
+  };
   subjects: SubjectRow[];
   natures: { name: string; value: number }[];
   days: { date: string; examiners: number; netAmount: number; netCum: number }[];
@@ -80,7 +97,7 @@ const STATUS_COLORS: Record<string, string> = { S: '#f59e0b', A: '#16a34a', D: '
 /** VC drill-down section: examiner remuneration (approved payments, approval status, subject-wise). */
 @Component({
   selector: 'app-vc-remuneration',
-  imports: [RouterLink, EchartDirective],
+  imports: [RouterLink, DecimalPipe, EchartDirective],
   templateUrl: './vc-remuneration.component.html',
   styleUrls: ['./vc-section.scss', './vc-remuneration.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -241,51 +258,30 @@ export class VcRemunerationComponent {
     };
   });
 
-  /** Estimate from approved bills: UG rem + PG rem + DA + TA + paper setter. */
-  protected readonly estimate = computed(() => {
-    const k = this.data()?.kpis;
-    const b = this.data()?.breakdown;
-    const ugRem = b?.remunerationUg ?? 0;
-    const pgRem = b?.remunerationPg ?? 0;
-    const paperSetter = b?.paperSetter ?? 0;
-    const da = b?.da ?? 0;
-    const ta = b?.ta ?? 0;
-    const copyRem = round2(ugRem + pgRem);
-    const allowances = round2(da + ta + paperSetter);
-    const estimatedGross = round2(copyRem + allowances);
-    const tds = k?.tds ?? b?.tds ?? 0;
-    const twf = b?.twf ?? 0;
-    const estimatedNet = round2(estimatedGross - tds - twf);
-    const actualGross = k?.grossAmount ?? 0;
-    const actualNet = k?.netAmount ?? 0;
-    const coverage = estimatedNet > 0 ? Math.round((actualNet / estimatedNet) * 1000) / 10 : 0;
+  /**
+   * Estimate = evaluated copies still outside approval × UG×20 / PG×25.
+   * Total copies = all evaluated; in-approval copies are excluded from estimate.
+   */
+  protected readonly copyEstimate = computed(() => {
+    const e = this.data()?.copyEstimate;
     return {
-      ugRem: round2(ugRem),
-      pgRem: round2(pgRem),
-      copyRem,
-      allowances,
-      da: round2(da),
-      ta: round2(ta),
-      paperSetter: round2(paperSetter),
-      estimatedGross,
-      estimatedNet,
-      actualGross: round2(actualGross),
-      actualNet: round2(actualNet),
-      tds: round2(tds),
-      twf: round2(twf),
-      coverage,
-      coverageLabel:
-        estimatedGross <= 0
-          ? 'No estimate yet'
-          : coverage >= 99.5
-            ? 'Matches approved net'
-            : `${coverage}% of estimate (net)`
+      ugRate: e?.ugRate ?? 20,
+      pgRate: e?.pgRate ?? 25,
+      totalCopies: e?.totalCopies ?? 0,
+      evaluatedUg: e?.evaluatedUg ?? 0,
+      evaluatedPg: e?.evaluatedPg ?? 0,
+      inApprovalCopies: e?.inApprovalCopies ?? 0,
+      ugCopies: e?.ugCopies ?? 0,
+      pgCopies: e?.pgCopies ?? 0,
+      ugCost: e?.ugCost ?? 0,
+      pgCost: e?.pgCost ?? 0,
+      estimatedAmount: e?.estimatedAmount ?? 0
     };
   });
 
   protected readonly kpis = computed(() => {
     const k = this.data()?.kpis;
-    const e = this.estimate();
+    const e = this.copyEstimate();
     return [
       {
         label: 'Approved examiners',
@@ -303,8 +299,8 @@ export class VcRemunerationComponent {
       },
       {
         label: 'Estimated amount',
-        value: rupees(e.estimatedGross),
-        hint: 'UG×20 + PG×25 + DA/TA/PS',
+        value: rupees(e.estimatedAmount),
+        hint: `Pending copies × UG₹${e.ugRate}/PG₹${e.pgRate}`,
         tone: 'indigo',
         focus: false
       },
@@ -334,7 +330,7 @@ export class VcRemunerationComponent {
   });
 
   protected readonly estimateSplitOptions = computed((): EChartsOption => {
-    const e = this.estimate();
+    const e = this.copyEstimate();
     return {
       color: ['#2563eb', '#6d28d9'],
       tooltip: {
@@ -348,8 +344,8 @@ export class VcRemunerationComponent {
         textStyle: { fontSize: 10, color: '#667085' }
       },
       title: {
-        text: rupees(e.copyRem),
-        subtext: 'Copy rem.',
+        text: rupees(e.estimatedAmount),
+        subtext: 'Estimate',
         left: 'center',
         top: '28%',
         textStyle: { fontSize: 14, fontWeight: 700, color: '#1d2939' },
@@ -362,8 +358,8 @@ export class VcRemunerationComponent {
           center: ['50%', '38%'],
           label: { show: false },
           data: [
-            { name: 'UG × ₹20', value: e.ugRem },
-            { name: 'PG × ₹25', value: e.pgRem }
+            { name: `UG × ₹${e.ugRate}`, value: e.ugCost },
+            { name: `PG × ₹${e.pgRate}`, value: e.pgCost }
           ]
         }
       ]
@@ -371,47 +367,14 @@ export class VcRemunerationComponent {
   });
 
   protected readonly estimateCompareOptions = computed((): EChartsOption => {
-    const e = this.estimate();
-    const items = [
-      { name: 'Copy rem.', value: e.copyRem, color: '#2563eb' },
-      { name: 'Allowances', value: e.allowances, color: '#ea580c' },
-      { name: 'Est. gross', value: e.estimatedGross, color: '#6d28d9' },
-      { name: 'Est. net', value: e.estimatedNet, color: '#0f766e' },
-      { name: 'Act. net', value: e.actualNet, color: '#16a34a' }
-    ];
-    return {
-      tooltip: {
-        trigger: 'axis',
-        axisPointer: { type: 'shadow' },
-        formatter: (p: any) => `${p[0]?.name}<br/><b>${rupees(p[0]?.value ?? 0)}</b>`
-      },
-      grid: { left: 78, right: 72, top: 4, bottom: 8 },
-      xAxis: {
-        type: 'value',
-        splitLine: { lineStyle: { color: '#f2f4f7' } },
-        axisLabel: { fontSize: 10, color: '#98a2b3', formatter: (v: number) => shortIndian(v) }
-      },
-      yAxis: {
-        type: 'category',
-        inverse: true,
-        axisLabel: { fontSize: 10, color: '#475467' },
-        data: items.map((i) => i.name)
-      },
-      series: [
-        {
-          type: 'bar',
-          barMaxWidth: 12,
-          data: items.map((i) => ({ value: i.value, itemStyle: { color: i.color, borderRadius: [0, 3, 3, 0] } })),
-          label: {
-            show: true,
-            position: 'right',
-            fontSize: 9,
-            color: '#475467',
-            formatter: (p: any) => rupees(p.value)
-          }
-        }
-      ]
-    };
+    const e = this.copyEstimate();
+    // Same unit (copies) so the bar scale stays readable.
+    return countBarOptions([
+      { name: 'Evaluated', value: e.totalCopies, color: '#64748b' },
+      { name: 'In approval', value: e.inApprovalCopies, color: '#16a34a' },
+      { name: 'Est. UG', value: e.ugCopies, color: '#2563eb' },
+      { name: 'Est. PG', value: e.pgCopies, color: '#6d28d9' }
+    ]);
   });
 
   protected readonly statusOptions = computed((): EChartsOption => {
@@ -456,34 +419,16 @@ export class VcRemunerationComponent {
 
   protected readonly breakdownOptions = computed((): EChartsOption => {
     const b = this.data()?.breakdown;
-    const items = [
-      { name: 'Remuneration UG', value: b?.remunerationUg ?? 0, color: '#2563eb' },
-      { name: 'Remuneration PG', value: b?.remunerationPg ?? 0, color: '#6d28d9' },
-      { name: 'Paper setter', value: b?.paperSetter ?? 0, color: '#0f766e' },
+    return spendBarOptions([
+      { name: 'Rem. UG', value: b?.remunerationUg ?? 0, color: '#2563eb' },
+      { name: 'Rem. PG', value: b?.remunerationPg ?? 0, color: '#6d28d9' },
+      { name: 'Paper', value: b?.paperSetter ?? 0, color: '#0f766e' },
       { name: 'DA', value: b?.da ?? 0, color: '#ea580c' },
       { name: 'TA', value: b?.ta ?? 0, color: '#f59e0b' },
-      { name: 'TDS (−)', value: -(b?.tds ?? 0), color: '#dc2626' },
-      { name: 'TWF (−)', value: -(b?.twf ?? 0), color: '#ef4444' },
-      { name: 'Net payable', value: b?.netAmount ?? 0, color: '#16a34a' }
-    ];
-    return {
-      tooltip: {
-        trigger: 'axis',
-        axisPointer: { type: 'shadow' },
-        formatter: (p: any) => `${p[0]?.name}<br/><b>${rupees(Math.abs(p[0]?.value ?? 0))}</b>`
-      },
-      grid: { left: 120, right: 70, top: 10, bottom: 20 },
-      xAxis: { type: 'value', axisLabel: { formatter: (v: number) => shortIndian(v) } },
-      yAxis: { type: 'category', inverse: true, data: items.map((i) => i.name) },
-      series: [
-        {
-          type: 'bar',
-          barMaxWidth: 22,
-          data: items.map((i) => ({ value: i.value, itemStyle: { color: i.color, borderRadius: 4 } })),
-          label: { show: true, position: 'right', formatter: (p: any) => rupees(Math.abs(p.value)) }
-        }
-      ]
-    };
+      { name: 'TDS', value: b?.tds ?? 0, color: '#dc2626' },
+      { name: 'TWF', value: b?.twf ?? 0, color: '#ef4444' },
+      { name: 'Net', value: b?.netAmount ?? 0, color: '#16a34a' }
+    ]);
   });
 
   protected readonly natureOptions = computed((): EChartsOption => {
@@ -646,20 +591,29 @@ export class VcRemunerationComponent {
   }
 }
 
-function round2(n: number): number {
-  return Math.round((Number(n) || 0) * 100) / 100;
-}
-
 /** Horizontal spend bars — room for Y labels; tiny bars get outside labels so text isn't clipped. */
 function spendBarOptions(items: { name: string; value: number; color: string }[]): EChartsOption {
+  return horizontalBarOptions(items, (v) => rupees(v), (v) => `₹ ${shortIndian(v)}`);
+}
+
+/** Same as spend bars but for copy counts (no ₹). */
+function countBarOptions(items: { name: string; value: number; color: string }[]): EChartsOption {
+  return horizontalBarOptions(items, (v) => fmt(v), (v) => shortIndian(v));
+}
+
+function horizontalBarOptions(
+  items: { name: string; value: number; color: string }[],
+  tipFmt: (v: number) => string,
+  labelFmt: (v: number) => string
+): EChartsOption {
   const max = Math.max(...items.map((i) => i.value), 1);
   return {
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
-      formatter: (p: any) => `${p[0]?.name}<br/><b>${rupees(p[0]?.value ?? 0)}</b>`
+      formatter: (p: any) => `${p[0]?.name}<br/><b>${tipFmt(Number(p[0]?.value ?? 0))}</b>`
     },
-    grid: { left: 78, right: 64, top: 8, bottom: 24 },
+    grid: { left: 88, right: 12, top: 8, bottom: 28, containLabel: true },
     xAxis: {
       type: 'value',
       splitLine: { lineStyle: { color: '#f2f4f7' } },
@@ -671,32 +625,30 @@ function spendBarOptions(items: { name: string; value: number; color: string }[]
       axisTick: { show: false },
       axisLine: { show: false },
       axisLabel: {
-        fontSize: 12,
+        fontSize: 11,
         fontWeight: 600,
         color: '#344054',
-        margin: 10,
-        width: 64,
-        overflow: 'none'
+        margin: 8
       },
       data: items.map((i) => i.name)
     },
     series: [
       {
         type: 'bar',
-        barMaxWidth: 20,
+        barMaxWidth: 18,
         data: items.map((i) => {
-          const tiny = i.value > 0 && i.value / max < 0.15;
+          const tiny = i.value > 0 && i.value / max < 0.18;
           return {
             value: i.value,
             itemStyle: { color: i.color, borderRadius: [0, 4, 4, 0] },
             label: {
               show: true,
               position: tiny ? 'right' : 'insideRight',
-              distance: 6,
+              distance: 4,
               color: tiny ? '#344054' : '#fff',
               fontSize: 10,
               fontWeight: 600,
-              formatter: () => `₹ ${shortIndian(i.value)}`
+              formatter: () => labelFmt(i.value)
             }
           };
         })
