@@ -490,48 +490,6 @@ export class VcRemunerationComponent {
     };
   });
 
-  protected readonly kpis = computed(() => {
-    const k = this.data()?.kpis;
-    return [
-      {
-        label: 'Approved examiners',
-        value: fmt(k?.approvedExaminers ?? 0),
-        hint: 'bills with status Approved',
-        tone: 'blue',
-        focus: false
-      },
-      {
-        label: 'Copies evaluated',
-        value: fmt(k?.copies ?? 0),
-        hint: 'UG + PG on approved bills',
-        tone: 'teal',
-        focus: false
-      },
-      {
-        label: 'Gross amount',
-        value: rupees(k?.grossAmount ?? 0),
-        hint: 'Copy rem + DA + TA (− TWF) · not same as Total Paid',
-        tone: 'violet',
-        focus: false
-      },
-      { label: 'TDS', value: rupees(k?.tds ?? 0), hint: 'income tax on approved bills', tone: 'red', focus: false },
-      {
-        label: 'Net payable',
-        value: rupees(k?.netAmount ?? 0),
-        hint: 'gross − TDS − TWF (approved)',
-        tone: 'green',
-        focus: true
-      },
-      {
-        label: 'Pending approval',
-        value: fmt(k?.pendingExaminers ?? 0),
-        hint: `${rupees(k?.pendingAmount ?? 0)} net · sent to account`,
-        tone: 'amber',
-        focus: false
-      }
-    ];
-  });
-
   protected readonly statusOptions = computed((): EChartsOption => {
     const rows = this.data()?.status ?? [];
     return {

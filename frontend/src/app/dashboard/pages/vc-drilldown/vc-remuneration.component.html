@@ -108,16 +108,6 @@
   </div>
 </section>
 
-<div class="rem-strip" [class.rem-strip--busy]="loading()" aria-label="Remuneration summary">
-  @for (k of kpis(); track k.label) {
-    <div class="rem-stat rem-stat--{{ k.tone }}" [class.rem-stat--focus]="k.focus">
-      <span class="rem-stat__label">{{ k.label }}</span>
-      <strong class="rem-stat__value">{{ k.value }}</strong>
-      <span class="rem-stat__hint">{{ k.hint }}</span>
-    </div>
-  }
-</div>
-
 <div class="grid grid--split">
   <article class="card">
     <header class="card__head">
