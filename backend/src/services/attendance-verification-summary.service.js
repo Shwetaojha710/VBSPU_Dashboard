@@ -1,9 +1,12 @@
 const { getPool, getPool2ForDatabase, sql } = require('../config/db');
 
 /**
- * Attendance Verification Summary — year-scoped to PU_<year>.
- * Mirrors portal SPs (Proc_VerifiedAttendanceSummary / UserWise / List) as read-only SQL,
- * because those procedures exist only on the main PracticalEvaluation database.
+ * Attendance Verification Summary — matches portal
+ * https://vbspuresult.org.in/Admin/VerifiedAttendanceSummary
+ *
+ * Year 2027 (current session) reads the portal database (PracticalEvaluation) via
+ * Proc_VerifiedAttendanceSummary / UserWise + the same list joins as Proc_VerifiedAttendanceList.
+ * Year 2026 reads PU_2026 (no portal SPs; empty today).
  */
 
 const YEARS = ['2026', '2027'];
@@ -93,55 +96,51 @@ const statuses = [
   { value: 'P', label: 'Not Verified' },
 ];
 
-/** Detect schema differences between PU_2027 (full) and PU_2026 (no verification cols). */
-const inspectSchema = async (pool) => {
-  const result = await pool.request().query(`
+/**
+ * 2027 → portal DB (PracticalEvaluation) — same source as vbspuresult.org.in.
+ * 2026 → PU_2026 session database.
+ */
+const poolForYear = async (year) => {
+  const y = resolveYear(year);
+  if (y === CURRENT_YEAR) {
+    const pool = await getPool();
+    return { year: y, database: 'PracticalEvaluation', pool, portal: true, available: true };
+  }
+
+  const database = `PU_${y}`;
+  const pool = await getPool2ForDatabase(database);
+  const check = await pool.request().query(`
     SELECT
-      CASE WHEN OBJECT_ID('dbo.ExamAttendance') IS NOT NULL THEN 1 ELSE 0 END AS hasAttendance,
-      CASE WHEN COL_LENGTH('dbo.ExamAttendance', 'ApprovedBy') IS NOT NULL
-            AND COL_LENGTH('dbo.ExamAttendance', 'DeclinedBy') IS NOT NULL THEN 1 ELSE 0 END AS hasVerification,
-      CASE WHEN COL_LENGTH('dbo.ExamAttendance', 'ExamDate') IS NOT NULL THEN 1 ELSE 0 END AS hasExamDate,
-      CASE WHEN OBJECT_ID('dbo.User_Login') IS NOT NULL THEN 1 ELSE 0 END AS hasUserLogin,
-      CASE WHEN OBJECT_ID('dbo.PaperMasterOnline') IS NOT NULL THEN 1 ELSE 0 END AS hasPaperOnline,
-      (SELECT COUNT(*) FROM dbo.ExamAttendance WITH (NOLOCK)) AS attendanceRows
+      CASE WHEN OBJECT_ID('dbo.ExamAttendance') IS NOT NULL THEN 1 ELSE 0 END AS hasTable,
+      CASE WHEN COL_LENGTH('dbo.ExamAttendance', 'ApprovedBy') IS NOT NULL THEN 1 ELSE 0 END AS hasVerification,
+      (SELECT COUNT(*) FROM dbo.ExamAttendance WITH (NOLOCK)) AS n
   `);
-  const row = result.recordset?.[0] || {};
+  const row = check.recordset?.[0] || {};
+  const available = Number(row.hasTable) === 1 && Number(row.n) > 0;
   return {
-    hasAttendance: Number(row.hasAttendance) === 1,
+    year: y,
+    database,
+    pool,
+    portal: false,
+    available,
     hasVerification: Number(row.hasVerification) === 1,
-    hasExamDate: Number(row.hasExamDate) === 1,
-    hasUserLogin: Number(row.hasUserLogin) === 1,
-    hasPaperOnline: Number(row.hasPaperOnline) === 1,
-    attendanceRows: Number(row.attendanceRows) || 0,
   };
 };
 
 const resolveSessionId = async (pool) => {
   const result = await pool.request().query(`
-    SELECT ISNULL(MAX(Sessionid), 0) AS sessionId
+    SELECT ISNULL(MAX(Sessionid), 4) AS sessionId
     FROM dbo.ExamAttendance WITH (NOLOCK)
   `);
-  return Number(result.recordset?.[0]?.sessionId) || 0;
+  return Number(result.recordset?.[0]?.sessionId) || 4;
 };
-
-const poolForYear = async (year) => {
-  const y = resolveYear(year);
-  const database = `PU_${y}`;
-  const pool = await getPool2ForDatabase(database);
-  const schema = await inspectSchema(pool);
-  const available = schema.hasAttendance && schema.attendanceRows > 0;
-  return { year: y, database, pool, schema, available };
-};
-
-const examDateExpr = (schema) =>
-  schema.hasExamDate ? 'COALESCE(EA.ExamDate, EA.CreatedAt)' : 'EA.CreatedAt';
 
 const getFilters = async ({ year } = {}) => {
-  const { year: y, database, pool, schema, available } = await poolForYear(year);
-  if (!available) {
+  const ctx = await poolForYear(year);
+  if (!ctx.available) {
     return {
-      year: y,
-      database,
+      year: ctx.year,
+      database: ctx.database,
       available: false,
       sessionId: 0,
       examDates: [],
@@ -152,86 +151,57 @@ const getFilters = async ({ year } = {}) => {
     };
   }
 
+  const { pool } = ctx;
   const sessionId = await resolveSessionId(pool);
-  const dateCol = examDateExpr(schema);
+  const dateExpr = ctx.portal || ctx.hasVerification
+    ? 'COALESCE(ExamDate, CreatedAt)'
+    : 'CreatedAt';
 
-  const examDates = await pool.request().input('sessionId', sql.Int, sessionId).query(`
-    SELECT DISTINCT CONVERT(varchar(10), CAST(${dateCol} AS date), 23) AS examDate
-    FROM dbo.ExamAttendance EA WITH (NOLOCK)
-    WHERE EA.Sessionid = @sessionId
-      AND ${dateCol} IS NOT NULL
-    ORDER BY examDate DESC
-  `);
-
-  let verified = [];
-  if (schema.hasVerification) {
-    const verifiedDates = await pool.request().input('sessionId', sql.Int, sessionId).query(`
-      SELECT DISTINCT CONVERT(varchar(10), CAST(ApprovedDate AS date), 23) AS verifiedDate
+  const [examDates, verifiedDates] = await Promise.all([
+    pool.request().input('sessionId', sql.Int, sessionId).query(`
+      SELECT DISTINCT CONVERT(varchar(10), CAST(${dateExpr} AS date), 23) AS examDate
       FROM dbo.ExamAttendance WITH (NOLOCK)
       WHERE Sessionid = @sessionId
-        AND ISNULL(ApprovedBy, 0) <> 0
-        AND ApprovedDate IS NOT NULL
-      ORDER BY verifiedDate DESC
-    `);
-    verified = (verifiedDates.recordset || []).map((r) => formatDate(r.verifiedDate)).filter(Boolean);
-  }
-
-  const dates = (examDates.recordset || []).map((r) => formatDate(r.examDate)).filter(Boolean);
+        AND ${dateExpr} IS NOT NULL
+      ORDER BY examDate DESC
+    `),
+    ctx.portal || ctx.hasVerification
+      ? pool.request().input('sessionId', sql.Int, sessionId).query(`
+          SELECT DISTINCT CONVERT(varchar(10), CAST(ApprovedDate AS date), 23) AS verifiedDate
+          FROM dbo.ExamAttendance WITH (NOLOCK)
+          WHERE Sessionid = @sessionId
+            AND ISNULL(ApprovedBy, 0) <> 0
+            AND ApprovedDate IS NOT NULL
+          ORDER BY verifiedDate DESC
+        `)
+      : Promise.resolve({ recordset: [] }),
+  ]);
 
   return {
-    year: y,
-    database,
+    year: ctx.year,
+    database: ctx.database,
     available: true,
     sessionId,
-    examDates: dates,
-    verifiedDates: verified,
+    examDates: (examDates.recordset || []).map((r) => formatDate(r.examDate)).filter(Boolean),
+    verifiedDates: (verifiedDates.recordset || []).map((r) => formatDate(r.verifiedDate)).filter(Boolean),
     defaultExamDate: null,
     courseTypes,
     statuses,
   };
 };
 
-const getSummary = async (pool, sessionId, schema, filters = {}) => {
-  if (!sessionId) return emptySummary();
-
+const getSummaryPortal = async (pool, sessionId, filters = {}) => {
   const examDate = normalizeDate(filters.examDate);
-  const verifiedDate = schema.hasVerification ? normalizeDate(filters.verifiedDate) : null;
+  const verifiedDate = normalizeDate(filters.verifiedDate);
   const courseTypeId = normalizeCourseType(filters.courseTypeId);
-  const dateCol = examDateExpr(schema);
-
-  const verifiedExpr = schema.hasVerification
-    ? 'ISNULL(SUM(CASE WHEN ISNULL(EA.ApprovedBy, 0) <> 0 THEN 1 ELSE 0 END), 0)'
-    : '0';
-  const declinedExpr = schema.hasVerification
-    ? 'ISNULL(SUM(CASE WHEN ISNULL(EA.DeclinedBy, 0) <> 0 THEN 1 ELSE 0 END), 0)'
-    : '0';
-  const verifiedFilter = schema.hasVerification
-    ? 'AND (@VerifiedDate IS NULL OR (ISNULL(EA.ApprovedBy, 0) <> 0 AND CAST(EA.ApprovedDate AS DATE) = CONVERT(DATE, @VerifiedDate, 23)))'
-    : '';
 
   const result = await pool
     .request()
-    .input('SessionId', sql.Int, sessionId)
     .input('ExamDate', sql.VarChar(20), examDate)
     .input('CourseTypeId', sql.Int, courseTypeId)
+    .input('SessionId', sql.Int, sessionId)
     .input('VerifiedDate', sql.VarChar(20), verifiedDate)
-    .query(`
-      SELECT
-        COUNT(*) AS TotalAttendance,
-        ISNULL(SUM(CASE WHEN EA.Present = 1 THEN 1 ELSE 0 END), 0) AS TotalPresent,
-        ISNULL(SUM(CASE WHEN ISNULL(EA.Present, 0) = 0 THEN 1 ELSE 0 END), 0) AS TotalAbsent,
-        ${verifiedExpr} AS TotalVerified,
-        ${declinedExpr} AS TotalDeclined,
-        COUNT(DISTINCT S.CollegeCode) AS TotalColleges,
-        COUNT(DISTINCT S.CenterCode) AS TotalCentres,
-        COUNT(DISTINCT EA.Paperid) AS TotalPapers
-      FROM dbo.ExamAttendance EA WITH (NOLOCK)
-      INNER JOIN dbo.Student_Data S WITH (NOLOCK) ON S.StudentId = EA.Studentid
-      WHERE EA.Sessionid = @SessionId
-        AND (@ExamDate IS NULL OR CAST(${dateCol} AS DATE) = CONVERT(DATE, @ExamDate, 23))
-        AND (@CourseTypeId IS NULL OR EA.CourseTypeId = @CourseTypeId)
-        ${verifiedFilter}
-    `);
+    .execute('Proc_VerifiedAttendanceSummary');
 
   const row = result.recordset?.[0] || {};
   return {
@@ -246,54 +216,18 @@ const getSummary = async (pool, sessionId, schema, filters = {}) => {
   };
 };
 
-const getUserWise = async (pool, sessionId, schema, filters = {}) => {
-  if (!sessionId || !schema.hasVerification) return [];
-
+const getUserWisePortal = async (pool, sessionId, filters = {}) => {
   const examDate = normalizeDate(filters.examDate);
   const verifiedDate = normalizeDate(filters.verifiedDate);
   const courseTypeId = normalizeCourseType(filters.courseTypeId);
-  const dateCol = examDateExpr(schema);
-  const userJoin = schema.hasUserLogin
-    ? 'LEFT JOIN dbo.User_Login U WITH (NOLOCK) ON U.PK_UserID = X.UserId'
-    : '';
-  const userName = schema.hasUserLogin
-    ? `ISNULL(U.Name, 'User ' + CAST(X.UserId AS VARCHAR(20)))`
-    : `'User ' + CAST(X.UserId AS VARCHAR(20))`;
 
   const result = await pool
     .request()
-    .input('SessionId', sql.Int, sessionId)
     .input('ExamDate', sql.VarChar(20), examDate)
     .input('CourseTypeId', sql.Int, courseTypeId)
+    .input('SessionId', sql.Int, sessionId)
     .input('VerifiedDate', sql.VarChar(20), verifiedDate)
-    .query(`
-      ;WITH X AS (
-        SELECT
-          CASE WHEN ISNULL(EA.ApprovedBy, 0) <> 0 THEN EA.ApprovedBy ELSE EA.DeclinedBy END AS UserId,
-          CASE WHEN ISNULL(EA.ApprovedBy, 0) <> 0 THEN 1 ELSE 0 END AS IsVerified,
-          CASE WHEN ISNULL(EA.ApprovedBy, 0) = 0 AND ISNULL(EA.DeclinedBy, 0) <> 0 THEN 1 ELSE 0 END AS IsDeclined,
-          CASE WHEN ISNULL(EA.ApprovedBy, 0) <> 0 THEN EA.ApprovedDate ELSE EA.DeclinedDate END AS ActionDate,
-          EA.Present
-        FROM dbo.ExamAttendance EA WITH (NOLOCK)
-        WHERE EA.Sessionid = @SessionId
-          AND (ISNULL(EA.ApprovedBy, 0) <> 0 OR ISNULL(EA.DeclinedBy, 0) <> 0)
-          AND (@ExamDate IS NULL OR CAST(${dateCol} AS DATE) = CONVERT(DATE, @ExamDate, 23))
-          AND (@CourseTypeId IS NULL OR EA.CourseTypeId = @CourseTypeId)
-          AND (@VerifiedDate IS NULL OR (ISNULL(EA.ApprovedBy, 0) <> 0 AND CAST(EA.ApprovedDate AS DATE) = CONVERT(DATE, @VerifiedDate, 23)))
-      )
-      SELECT
-        X.UserId,
-        ${userName} AS UserName,
-        SUM(X.IsVerified) AS Verified,
-        SUM(X.IsDeclined) AS Declined,
-        COUNT(*) AS Total,
-        SUM(CASE WHEN X.Present = 1 THEN 1 ELSE 0 END) AS Present,
-        MAX(X.ActionDate) AS LastActionDate
-      FROM X
-      ${userJoin}
-      GROUP BY X.UserId${schema.hasUserLogin ? ', U.Name' : ''}
-      ORDER BY Total DESC
-    `);
+    .execute('Proc_VerifiedAttendanceUserWise');
 
   return (result.recordset || []).map((r, index) => ({
     sNo: index + 1,
@@ -307,60 +241,16 @@ const getUserWise = async (pool, sessionId, schema, filters = {}) => {
   }));
 };
 
-/** Paginated student rows — same filters as Proc_VerifiedAttendanceList. */
-const getStudentRowsPaged = async (pool, sessionId, schema, filters = {}) => {
+/** Paginated student rows — same filters as Proc_VerifiedAttendanceList (portal schema). */
+const getStudentRowsPaged = async (pool, sessionId, filters = {}) => {
   const examDate = normalizeDate(filters.examDate);
-  const verifiedDate = schema.hasVerification ? normalizeDate(filters.verifiedDate) : null;
+  const verifiedDate = normalizeDate(filters.verifiedDate);
   const courseTypeId = normalizeCourseType(filters.courseTypeId);
-  const status = schema.hasVerification ? normalizeStatus(filters.status) : null;
+  const status = normalizeStatus(filters.status);
   const page = resolvePage(filters.page);
   const pageSize = resolvePageSize(filters.pageSize);
   const offset = (page - 1) * pageSize;
   const search = String(filters.search || '').trim().slice(0, 80);
-  const dateCol = examDateExpr(schema);
-
-  if (!sessionId) {
-    return { totalRows: 0, page, pageSize, rows: [] };
-  }
-
-  const paperJoin = schema.hasPaperOnline
-    ? 'LEFT JOIN dbo.PaperMasterOnline P WITH (NOLOCK) ON P.PK_PaperID = EA.Paperid'
-    : '';
-  const paperCode = schema.hasPaperOnline ? 'P.PaperCode' : 'CAST(NULL AS nvarchar(50))';
-  const paperName = schema.hasPaperOnline ? 'P.PaperName' : 'CAST(NULL AS nvarchar(200))';
-
-  const userJoin = schema.hasUserLogin
-    ? `LEFT JOIN dbo.User_Login UA WITH (NOLOCK) ON UA.PK_UserID = NULLIF(EA.ApprovedBy, 0)
-       LEFT JOIN dbo.User_Login UD WITH (NOLOCK) ON UD.PK_UserID = NULLIF(EA.DeclinedBy, 0)`
-    : '';
-
-  const verifyStatus = schema.hasVerification
-    ? `CASE WHEN ISNULL(EA.ApprovedBy, 0) <> 0 THEN 'Verified'
-            WHEN ISNULL(EA.DeclinedBy, 0) <> 0 THEN 'Declined'
-            ELSE 'Not Verified' END`
-    : `'Not Verified'`;
-  const actionBy = schema.hasVerification
-    ? schema.hasUserLogin
-      ? `CASE WHEN ISNULL(EA.ApprovedBy, 0) <> 0 THEN ISNULL(UA.Name, 'User ' + CAST(EA.ApprovedBy AS varchar(20)))
-              WHEN ISNULL(EA.DeclinedBy, 0) <> 0 THEN ISNULL(UD.Name, 'User ' + CAST(EA.DeclinedBy AS varchar(20))) END`
-      : `CASE WHEN ISNULL(EA.ApprovedBy, 0) <> 0 THEN 'User ' + CAST(EA.ApprovedBy AS varchar(20))
-              WHEN ISNULL(EA.DeclinedBy, 0) <> 0 THEN 'User ' + CAST(EA.DeclinedBy AS varchar(20)) END`
-    : 'CAST(NULL AS nvarchar(100))';
-  const actionDate = schema.hasVerification
-    ? `CASE WHEN ISNULL(EA.ApprovedBy, 0) <> 0 THEN EA.ApprovedDate
-            WHEN ISNULL(EA.DeclinedBy, 0) <> 0 THEN EA.DeclinedDate END`
-    : 'CAST(NULL AS datetime)';
-  const declineReason = schema.hasVerification ? 'EA.DeclineReason' : 'CAST(NULL AS nvarchar(200))';
-
-  const statusFilter = schema.hasVerification
-    ? `AND (@Status IS NULL
-           OR (@Status = 'V' AND ISNULL(EA.ApprovedBy, 0) <> 0)
-           OR (@Status = 'D' AND ISNULL(EA.DeclinedBy, 0) <> 0)
-           OR (@Status = 'P' AND ISNULL(EA.ApprovedBy, 0) = 0 AND ISNULL(EA.DeclinedBy, 0) = 0))`
-    : '';
-  const verifiedFilter = schema.hasVerification
-    ? 'AND (@VerifiedDate IS NULL OR (ISNULL(EA.ApprovedBy, 0) <> 0 AND CAST(EA.ApprovedDate AS DATE) = CONVERT(DATE, @VerifiedDate, 23)))'
-    : '';
 
   const reqCount = pool
     .request()
@@ -387,16 +277,18 @@ const getStudentRowsPaged = async (pool, sessionId, schema, filters = {}) => {
 
   const where = `
     WHERE EA.Sessionid = @SessionId
-      AND (@ExamDate IS NULL OR CAST(${dateCol} AS DATE) = CONVERT(DATE, @ExamDate, 23))
+      AND (@ExamDate IS NULL OR CAST(COALESCE(EA.ExamDate, EA.CreatedAt) AS DATE) = CONVERT(DATE, @ExamDate, 23))
       AND (@CourseTypeId IS NULL OR EA.CourseTypeId = @CourseTypeId)
-      ${verifiedFilter}
-      ${statusFilter}
+      AND (@VerifiedDate IS NULL OR (ISNULL(EA.ApprovedBy, 0) <> 0 AND CAST(EA.ApprovedDate AS DATE) = CONVERT(DATE, @VerifiedDate, 23)))
+      AND (@Status IS NULL
+           OR (@Status = 'V' AND ISNULL(EA.ApprovedBy, 0) <> 0)
+           OR (@Status = 'D' AND ISNULL(EA.DeclinedBy, 0) <> 0)
+           OR (@Status = 'P' AND ISNULL(EA.ApprovedBy, 0) = 0 AND ISNULL(EA.DeclinedBy, 0) = 0))
       ${
         search
           ? `AND (
               EA.Rollno LIKE @search OR S.StudentName LIKE @search OR C.Course LIKE @search
-              OR SM.SubjectName LIKE @search
-              ${schema.hasPaperOnline ? 'OR P.PaperCode LIKE @search OR P.PaperName LIKE @search' : ''}
+              OR SM.SubjectName LIKE @search OR P.PaperCode LIKE @search OR P.PaperName LIKE @search
             )`
           : ''
       }
@@ -407,8 +299,9 @@ const getStudentRowsPaged = async (pool, sessionId, schema, filters = {}) => {
     INNER JOIN dbo.Student_Data S WITH (NOLOCK) ON S.StudentId = EA.Studentid
     LEFT JOIN dbo.Course C WITH (NOLOCK) ON C.PK_CourseID = EA.courseId
     LEFT JOIN dbo.SubjectMaster SM WITH (NOLOCK) ON SM.PK_SubjectID = EA.SubjectId
-    ${paperJoin}
-    ${userJoin}
+    LEFT JOIN dbo.PaperMaster P WITH (NOLOCK) ON P.PK_PaperID = EA.Paperid
+    LEFT JOIN dbo.SecLogin UA WITH (NOLOCK) ON UA.PK_UserID = NULLIF(EA.ApprovedBy, 0)
+    LEFT JOIN dbo.SecLogin UD WITH (NOLOCK) ON UD.PK_UserID = NULLIF(EA.DeclinedBy, 0)
   `;
 
   const [countResult, listResult] = await Promise.all([
@@ -420,14 +313,18 @@ const getStudentRowsPaged = async (pool, sessionId, schema, filters = {}) => {
         EA.[year] AS SemNo,
         C.Course,
         LTRIM(RTRIM(SM.SubjectName)) AS Subject,
-        ${paperCode} AS PaperCode,
-        ${paperName} AS PaperName,
-        CAST(${dateCol} AS DATE) AS ExamDate,
+        P.PaperCode,
+        P.PaperName,
+        CAST(COALESCE(EA.ExamDate, EA.CreatedAt) AS DATE) AS ExamDate,
         CASE WHEN ISNULL(EA.Present, 0) = 1 THEN 'Present' ELSE 'Absent' END AS Attendance,
-        ${verifyStatus} AS VerifyStatus,
-        ${actionBy} AS ActionBy,
-        ${actionDate} AS ActionDate,
-        ${declineReason} AS DeclineReason
+        CASE WHEN ISNULL(EA.ApprovedBy, 0) <> 0 THEN 'Verified'
+             WHEN ISNULL(EA.DeclinedBy, 0) <> 0 THEN 'Declined'
+             ELSE 'Not Verified' END AS VerifyStatus,
+        CASE WHEN ISNULL(EA.ApprovedBy, 0) <> 0 THEN UA.Name
+             WHEN ISNULL(EA.DeclinedBy, 0) <> 0 THEN UD.Name END AS ActionBy,
+        CASE WHEN ISNULL(EA.ApprovedBy, 0) <> 0 THEN EA.ApprovedDate
+             WHEN ISNULL(EA.DeclinedBy, 0) <> 0 THEN EA.DeclinedDate END AS ActionDate,
+        EA.DeclineReason
       ${from}
       ${where}
       ORDER BY ActionDate DESC, ExamDate, EA.Rollno
@@ -457,34 +354,6 @@ const getStudentRowsPaged = async (pool, sessionId, schema, filters = {}) => {
   return { totalRows, page, pageSize, rows };
 };
 
-/** ApprovedBy / DeclinedBy IDs live in the portal SecLogin table on the main database. */
-const loadUserNames = async (ids) => {
-  const unique = [...new Set(ids.map((id) => Number(id)).filter((n) => Number.isFinite(n) && n > 0))];
-  if (!unique.length) return new Map();
-  try {
-    const pool = await getPool();
-    const req = pool.request();
-    const placeholders = unique
-      .map((id, idx) => {
-        req.input(`u${idx}`, sql.BigInt, id);
-        return `@u${idx}`;
-      })
-      .join(',');
-    const result = await req.query(`
-      SELECT PK_UserID AS userId, LTRIM(RTRIM(Name)) AS userName
-      FROM dbo.SecLogin WITH (NOLOCK)
-      WHERE PK_UserID IN (${placeholders})
-    `);
-    return new Map(
-      (result.recordset || [])
-        .filter((r) => r.userName)
-        .map((r) => [String(r.userId), r.userName])
-    );
-  } catch {
-    return new Map();
-  }
-};
-
 const getReport = async (filters = {}) => {
   const examDate = normalizeDate(filters.examDate);
   const verifiedDate = normalizeDate(filters.verifiedDate);
@@ -494,11 +363,12 @@ const getReport = async (filters = {}) => {
   const pageSize = resolvePageSize(filters.pageSize);
   const search = String(filters.search || '').trim().slice(0, 80);
 
-  const { year, database, pool, schema, available } = await poolForYear(filters.year);
-  if (!available) {
+  const ctx = await poolForYear(filters.year);
+  if (!ctx.available || !ctx.portal) {
+    // Non-portal years (PU_2026): no live attendance verification feed yet.
     return {
-      year,
-      database,
+      year: ctx.year,
+      database: ctx.database,
       available: false,
       sessionId: 0,
       filters: {
@@ -520,13 +390,13 @@ const getReport = async (filters = {}) => {
     };
   }
 
-  const sessionId = await resolveSessionId(pool);
+  const sessionId = await resolveSessionId(ctx.pool);
   const filterArgs = { examDate, verifiedDate, courseTypeId };
 
   const [summary, userWise, studentPage] = await Promise.all([
-    getSummary(pool, sessionId, schema, filterArgs),
-    getUserWise(pool, sessionId, schema, filterArgs),
-    getStudentRowsPaged(pool, sessionId, schema, {
+    getSummaryPortal(ctx.pool, sessionId, filterArgs),
+    getUserWisePortal(ctx.pool, sessionId, filterArgs),
+    getStudentRowsPaged(ctx.pool, sessionId, {
       ...filterArgs,
       status,
       page,
@@ -535,31 +405,9 @@ const getReport = async (filters = {}) => {
     }),
   ]);
 
-  const nameIds = [
-    ...userWise.map((r) => r.userId),
-    ...studentPage.rows.flatMap((r) => {
-      // actionBy may already be a name; enrich only when still "User N"
-      const m = /^User\s+(\d+)$/i.exec(r.actionBy || '');
-      return m ? [Number(m[1])] : [];
-    }),
-  ];
-  const names = await loadUserNames(nameIds);
-  if (names.size) {
-    for (const row of userWise) {
-      const name = names.get(String(row.userId));
-      if (name) row.userName = name;
-    }
-    for (const row of studentPage.rows) {
-      const m = /^User\s+(\d+)$/i.exec(row.actionBy || '');
-      if (!m) continue;
-      const name = names.get(m[1]);
-      if (name) row.actionBy = name;
-    }
-  }
-
   return {
-    year,
-    database,
+    year: ctx.year,
+    database: ctx.database,
     available: true,
     sessionId,
     filters: {
