@@ -111,8 +111,8 @@ export class VcRemunerationComponent {
   protected readonly rupees = rupees;
 
   protected readonly expenditure = computed(() => this.data()?.expenditure ?? null);
-  /** Which expenditure KPI detail panel is open. */
-  protected readonly spendFocus = signal<SpendFocus | null>(null);
+  /** Which expenditure KPI detail panel is open — Total Budget open by default. */
+  protected readonly spendFocus = signal<SpendFocus | null>('budget');
 
   protected readonly expenditureKpis = computed(() => {
     const e = this.expenditure();
@@ -140,9 +140,9 @@ export class VcRemunerationComponent {
       },
       {
         key: 'paid' as const,
-        label: 'Total Paid',
+        label: 'Total Paid (copy rem)',
         value: rupees(paidCopy),
-        hint: `Copy rem · +DA/TA in Gross ₹ ${fmt(allowGap)}`,
+        hint: `≠ Gross ${rupees(gross)} · Gross = Paid + DA/TA ${rupees(allowGap)}`,
         tone: 'green'
       },
       {
@@ -236,26 +236,43 @@ export class VcRemunerationComponent {
     }
 
     if (focus === 'paid') {
+      const da = this.data()?.breakdown?.da ?? 0;
+      const ta = this.data()?.breakdown?.ta ?? 0;
       return {
-        title: 'Total Paid · Copy rem UG vs PG',
-        sub: `Payment list copy rem only · Gross also has DA/TA ₹ ${fmt(allowGap)}`,
+        title: 'Total Paid vs Gross Amount',
+        sub: 'Total Paid = copy rem only (UG+PG). Gross Amount = copy rem + DA + TA (− TWF).',
         pills: [
-          { kicker: 'Paid UG', amount: paidUg, meta: 'Remuneration UG', tone: 'ug' as const },
-          { kicker: 'Paid PG', amount: paidPg, meta: 'Remuneration PG', tone: 'pg' as const },
-          { kicker: 'Total Paid', amount: e?.totalPaid ?? 0, meta: 'Copy rem', tone: 'total' as const }
+          {
+            kicker: 'Total Paid (copy rem)',
+            amount: e?.totalPaid ?? 0,
+            meta: `UG ${rupees(paidUg)} + PG ${rupees(paidPg)}`,
+            tone: 'ug' as const
+          },
+          {
+            kicker: 'DA + TA (in Gross)',
+            amount: allowGap || da + ta,
+            meta: `DA ${rupees(da)} · TA ${rupees(ta)}`,
+            tone: 'pg' as const
+          },
+          {
+            kicker: 'Gross Amount',
+            amount: gross,
+            meta: 'Paid + DA + TA',
+            tone: 'total' as const
+          }
         ],
         bar: [
-          { name: 'Paid UG', value: paidUg, color: '#2563eb' },
-          { name: 'Paid PG', value: paidPg, color: '#6d28d9' },
-          { name: 'DA+TA in Gross', value: allowGap, color: '#ea580c' }
+          { name: 'Copy rem (Paid)', value: e?.totalPaid ?? 0, color: '#16a34a' },
+          { name: 'DA + TA', value: allowGap || da + ta, color: '#ea580c' },
+          { name: 'Gross', value: gross, color: '#6d28d9' }
         ],
         pie: [
-          { name: 'Paid UG', value: paidUg },
-          { name: 'Paid PG', value: paidPg }
+          { name: 'Copy rem (Paid)', value: e?.totalPaid ?? 0 },
+          { name: 'DA + TA', value: allowGap || da + ta }
         ],
-        pieCenter: rupees(e?.totalPaid ?? 0),
-        pieSub: 'Paid',
-        pieColors: ['#2563eb', '#6d28d9']
+        pieCenter: rupees(gross),
+        pieSub: 'Gross',
+        pieColors: ['#16a34a', '#ea580c']
       };
     }
 
@@ -689,7 +706,7 @@ export class VcRemunerationComponent {
     this.loading.set(true);
     this.error.set('');
     this.subject.set(null);
-    this.spendFocus.set(null);
+    this.spendFocus.set('budget');
     this.sub = this.http
       .get<RemunerationResponse>(`${environment.apiUrl}/dashboard/vc-remuneration`, { params: new HttpParams().set('year', year) })
       .subscribe({

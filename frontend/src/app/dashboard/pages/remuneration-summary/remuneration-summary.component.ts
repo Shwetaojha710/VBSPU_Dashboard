@@ -146,7 +146,8 @@ export class RemunerationSummaryComponent implements OnInit {
     netAmount: 0
   });
   protected readonly expenditure = signal<ExpenditureOverview | null>(null);
-  protected readonly spendFocus = signal<SpendFocus | null>(null);
+  /** Total Budget detail open by default (same as VC Remuneration). */
+  protected readonly spendFocus = signal<SpendFocus | null>('budget');
   protected readonly view = signal<SummaryView>('summary');
   protected readonly emptyMessage = signal('No approved record found.');
   protected readonly loadingFilters = signal(true);
@@ -324,9 +325,9 @@ export class RemunerationSummaryComponent implements OnInit {
       },
       {
         key: 'paid' as const,
-        label: 'Total Paid',
+        label: 'Total Paid (copy rem)',
         value: paidCopy,
-        hint: `Copy rem · +DA/TA in Gross ₹ ${allowGap.toLocaleString('en-IN')}`,
+        hint: `≠ Gross ₹ ${gross.toLocaleString('en-IN')} · Gross = Paid + DA/TA ₹ ${allowGap.toLocaleString('en-IN')}`,
         tone: 'green'
       },
       {
@@ -422,26 +423,43 @@ export class RemunerationSummaryComponent implements OnInit {
     }
 
     if (focus === 'paid') {
+      const da = this.tableTotals().da || 0;
+      const ta = this.tableTotals().ta || 0;
       return {
-        title: 'Total Paid · Copy rem UG vs PG',
-        sub: `Payment list copy rem only · Gross also has DA/TA ₹ ${inr(allowGap)}`,
+        title: 'Total Paid vs Gross Amount',
+        sub: 'Total Paid = copy rem only (UG+PG). Gross Amount = copy rem + DA + TA (− TWF).',
         pills: [
-          { kicker: 'Paid UG', amount: paidUg, meta: 'Remuneration UG', tone: 'ug' as const },
-          { kicker: 'Paid PG', amount: paidPg, meta: 'Remuneration PG', tone: 'pg' as const },
-          { kicker: 'Total Paid', amount: paidCopy, meta: 'Copy rem', tone: 'total' as const }
+          {
+            kicker: 'Total Paid (copy rem)',
+            amount: paidCopy,
+            meta: `UG ₹ ${inr(paidUg)} + PG ₹ ${inr(paidPg)}`,
+            tone: 'ug' as const
+          },
+          {
+            kicker: 'DA + TA (in Gross)',
+            amount: allowGap || da + ta,
+            meta: `DA ₹ ${inr(da)} · TA ₹ ${inr(ta)}`,
+            tone: 'pg' as const
+          },
+          {
+            kicker: 'Gross Amount',
+            amount: gross,
+            meta: 'Paid + DA + TA',
+            tone: 'total' as const
+          }
         ],
         bar: [
-          { name: 'Paid UG', value: paidUg, color: '#2563eb' },
-          { name: 'Paid PG', value: paidPg, color: '#6d28d9' },
-          { name: 'DA+TA in Gross', value: allowGap, color: '#ea580c' }
+          { name: 'Copy rem (Paid)', value: paidCopy, color: '#16a34a' },
+          { name: 'DA + TA', value: allowGap || da + ta, color: '#ea580c' },
+          { name: 'Gross', value: gross, color: '#6d28d9' }
         ],
         pie: [
-          { name: 'Paid UG', value: paidUg },
-          { name: 'Paid PG', value: paidPg }
+          { name: 'Copy rem (Paid)', value: paidCopy },
+          { name: 'DA + TA', value: allowGap || da + ta }
         ],
-        pieCenter: `₹ ${inr(paidCopy)}`,
-        pieSub: 'Paid',
-        pieColors: ['#2563eb', '#6d28d9']
+        pieCenter: `₹ ${inr(gross)}`,
+        pieSub: 'Gross',
+        pieColors: ['#16a34a', '#ea580c']
       };
     }
 
@@ -790,7 +808,7 @@ export class RemunerationSummaryComponent implements OnInit {
           res.summary ?? { approvedExaminers: 0, grossAmount: 0, tds: 0, netAmount: 0 }
         );
         this.expenditure.set(res.expenditure ?? null);
-        this.spendFocus.set(null);
+        this.spendFocus.set('budget');
         this.emptyMessage.set(res.emptyMessage || 'No approved record found.');
         this.loading.set(false);
       },

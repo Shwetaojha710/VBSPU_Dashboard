@@ -42,6 +42,7 @@
     <article class="kpi">
       <span class="kpi__label">Gross Amount (Rs)</span>
       <strong class="kpi__value">{{ filteredSummary().grossAmount | number: '1.2-2' }}</strong>
+      <span class="kpi__hint">Copy rem + DA + TA (− TWF)</span>
     </article>
     <article class="kpi">
       <span class="kpi__label">TDS (Rs)</span>
@@ -50,6 +51,7 @@
     <article class="kpi">
       <span class="kpi__label">Net Amount (Rs)</span>
       <strong class="kpi__value">{{ filteredSummary().netAmount | number: '1.2-2' }}</strong>
+      <span class="kpi__hint">Gross − TDS − TWF</span>
     </article>
   </div>
 
@@ -62,10 +64,14 @@
             Budget from Exam Schedule (All) · UG × ₹{{ expenditure()?.ugRate || 20 }} + PG × ₹{{
               expenditure()?.pgRate || 25
             }}
-            · Paid = copy rem only
           </p>
         </div>
       </header>
+      <p class="spend__note" role="note">
+        <strong>Total Paid ≠ Gross Amount.</strong>
+        Total Paid = copy rem only (UG + PG). Gross = copy rem + DA + TA. Tap
+        <em>Total Paid</em> to see the split.
+      </p>
       <div class="spend__strip" [class.spend__strip--busy]="loading()">
         @for (k of expenditureKpis(); track k.key) {
           <button

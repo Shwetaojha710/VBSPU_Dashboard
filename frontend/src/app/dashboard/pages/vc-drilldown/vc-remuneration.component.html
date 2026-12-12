@@ -19,10 +19,15 @@
       <h3 class="spend__title">Expenditure Overview</h3>
       <p class="spend__sub">
         Budget from Exam Schedule (All) · UG × ₹{{ expenditure()?.ugRate || 20 }} + PG × ₹{{ expenditure()?.pgRate || 25 }}
-        · Paid = copy rem only
       </p>
     </div>
   </header>
+
+  <p class="spend__note" role="note">
+    <strong>Total Paid ≠ Gross Amount.</strong>
+    Total Paid = copy rem only (UG + PG). Gross = copy rem + DA + TA. Tap
+    <em>Total Paid</em> to see the split.
+  </p>
 
   <div class="spend__strip" [class.spend__strip--busy]="loading()">
     @for (k of expenditureKpis(); track k.key) {
