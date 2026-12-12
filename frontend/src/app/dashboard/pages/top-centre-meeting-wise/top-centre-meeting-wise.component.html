@@ -1,5 +1,5 @@
 <section class="page" aria-label="Major Examination Centres">
-  <a class="page__link" routerLink="/">← Back to Overview</a>
+  <a class="page__link" routerLink="/vc-drilldown">← Back to Dashboard</a>
   <h1 class="page__title">Major Examination Centres</h1>
 
   <form class="filters" (ngSubmit)="search()">
@@ -120,7 +120,7 @@
   } @else {
     <div class="table-head">
       <h2 class="table-head__title">
-        Major Examination Centres – Top {{ filters.top || 10 }} (Meeting Wise)
+        Major Examination Centres – Top {{ filters.top || 10 }}
       </h2>
       @if (appliedLabel()) {
         <p class="table-head__sub">{{ appliedLabel() }}</p>

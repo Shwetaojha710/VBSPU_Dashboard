@@ -23,6 +23,34 @@
   }
 </div>
 
+<section class="estimate" aria-label="Estimated remuneration">
+  <header class="estimate__head">
+    <div>
+      <h3 class="estimate__title">Estimate Amount</h3>
+      <p class="estimate__sub">UG × ₹20 + PG × ₹25 + DA + TA + PS · Net = Gross − TDS − TWF</p>
+    </div>
+    <span class="estimate__badge">{{ estimate().coverageLabel }}</span>
+  </header>
+  <div class="estimate__charts">
+    <div class="estimate__chart">
+      <h4>UG vs PG</h4>
+      @if (loading()) {
+        <div class="card__loading">Loading…</div>
+      } @else {
+        <div class="estimate__plot" [appEchart]="estimateSplitOptions()"></div>
+      }
+    </div>
+    <div class="estimate__chart">
+      <h4>Estimate vs actual</h4>
+      @if (loading()) {
+        <div class="card__loading">Loading…</div>
+      } @else {
+        <div class="estimate__plot" [appEchart]="estimateCompareOptions()"></div>
+      }
+    </div>
+  </div>
+</section>
+
 <div class="grid grid--split">
   <article class="card">
     <header class="card__head">

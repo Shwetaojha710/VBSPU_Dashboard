@@ -1,11 +1,80 @@
-/* Single summary strip instead of six bordered KPI cards */
-.rem-strip {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+/* Estimate block */
+.estimate {
   margin: 0 0 16px;
   border: 1px solid #e4e7ec;
   border-radius: 10px;
   background: #fff;
+  overflow: hidden;
+}
+
+.estimate__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #eef2f6;
+  background: #f8fafc;
+}
+
+.estimate__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #1d2939;
+}
+
+.estimate__sub {
+  margin: 1px 0 0;
+  font-size: 11px;
+  color: #667085;
+}
+
+.estimate__badge {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: #ecfdf3;
+  color: #067647;
+}
+
+.estimate__charts {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: 1px;
+  background: #eef2f6;
+}
+
+.estimate__chart {
+  min-width: 0;
+  padding: 8px 12px 6px;
+  background: #fff;
+
+  h4 {
+    margin: 0;
+    font-size: 11px;
+    font-weight: 700;
+    color: #667085;
+  }
+}
+
+.estimate__plot {
+  width: 100%;
+  height: 160px;
+}
+
+/* KPI strip — gap + background = clean borders at every breakpoint */
+.rem-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0 0 16px;
+  border: 1px solid #e4e7ec;
+  border-radius: 10px;
+  background: #eef2f6;
   overflow: hidden;
 }
 
@@ -18,11 +87,7 @@
   gap: 4px;
   min-width: 0;
   padding: 12px 14px;
-  border-right: 1px solid #eef2f6;
-
-  &:last-child {
-    border-right: 0;
-  }
+  background: #fff;
 }
 
 .rem-stat--focus {
@@ -44,7 +109,7 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 20px;
+  font-size: clamp(14px, 1.4vw, 20px);
   font-weight: 700;
   color: var(--tone, #1d2939);
   font-variant-numeric: tabular-nums;
@@ -60,41 +125,93 @@
 
 .rem-stat--blue { --tone: #1f4b7a; }
 .rem-stat--teal { --tone: #0f766e; }
+.rem-stat--indigo { --tone: #4338ca; }
 .rem-stat--violet { --tone: #6d28d9; }
 .rem-stat--red { --tone: #dc2626; }
 .rem-stat--green { --tone: #16a34a; }
 .rem-stat--amber { --tone: #d97706; }
 
+/* Large laptop / small desktop */
+@media (max-width: 1400px) {
+  .rem-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .rem-stat:last-child {
+    grid-column: span 1;
+  }
+}
+
+/* Tablet landscape */
 @media (max-width: 1100px) {
   .rem-strip {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .rem-stat:nth-child(3),
-  .rem-stat:nth-child(6) {
-    border-right: 0;
+  .estimate__charts {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .rem-stat:nth-child(-n + 3) {
-    border-bottom: 1px solid #eef2f6;
+  .estimate__plot {
+    height: 150px;
   }
 }
 
-@media (max-width: 700px) {
+/* Tablet portrait */
+@media (max-width: 900px) {
   .rem-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .rem-stat {
-    border-right: 1px solid #eef2f6;
-    border-bottom: 1px solid #eef2f6;
+    padding: 10px 12px;
   }
 
-  .rem-stat:nth-child(even) {
-    border-right: 0;
+  .estimate__head {
+    padding: 8px 10px;
   }
 
-  .rem-stat:nth-last-child(-n + 2) {
-    border-bottom: 0;
+  .estimate__sub {
+    font-size: 10px;
+  }
+}
+
+/* Phone */
+@media (max-width: 600px) {
+  .rem-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .rem-stat {
+    padding: 10px;
+    gap: 2px;
+  }
+
+  .rem-stat__label {
+    font-size: 10px;
+  }
+
+  .rem-stat__hint {
+    font-size: 10px;
+  }
+
+  .estimate__plot {
+    height: 140px;
+  }
+
+  .estimate__chart {
+    padding: 8px 10px;
+  }
+}
+
+/* Narrow phone */
+@media (max-width: 380px) {
+  .rem-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .estimate__badge {
+    width: 100%;
+    text-align: center;
   }
 }

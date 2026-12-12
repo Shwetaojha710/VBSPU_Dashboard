@@ -80,10 +80,10 @@ const TOP_BARS = 15;
 type VcTab = 'evaluation' | 'remuneration' | 'nodal' | 'colleges';
 
 const TABS: { id: VcTab; label: string; hint: string; icon: string }[] = [
-  { id: 'evaluation', label: 'Evaluation', hint: 'pipeline · course · subject · lots', icon: 'E' },
+  { id: 'evaluation', label: 'Attendance & Copy Verification', hint: 'pipeline · course · subject · lots', icon: 'E' },
   { id: 'remuneration', label: 'Examiner Remuneration', hint: 'payments · approval · subject-wise', icon: '₹' },
   { id: 'nodal', label: 'Nodal Centre Copy Count', hint: 'copies per nodal / exam centre', icon: 'N' },
-  { id: 'colleges', label: 'College Count', hint: 'govt · semi-govt · private', icon: 'C' }
+  { id: 'colleges', label: 'Colleges', hint: 'govt · semi-govt · private', icon: 'C' }
 ];
 
 /** VC drill-down: university KPIs → evaluation by course → subject → lots, plus attendance. */

@@ -77,8 +77,51 @@ export class VcRemunerationComponent {
   protected readonly fmt = fmt;
   protected readonly rupees = rupees;
 
+  /** Estimate from approved bills: UG rem + PG rem + DA + TA + paper setter. */
+  protected readonly estimate = computed(() => {
+    const k = this.data()?.kpis;
+    const b = this.data()?.breakdown;
+    const ugRem = b?.remunerationUg ?? 0;
+    const pgRem = b?.remunerationPg ?? 0;
+    const paperSetter = b?.paperSetter ?? 0;
+    const da = b?.da ?? 0;
+    const ta = b?.ta ?? 0;
+    const copyRem = round2(ugRem + pgRem);
+    const allowances = round2(da + ta + paperSetter);
+    const estimatedGross = round2(copyRem + allowances);
+    const tds = k?.tds ?? b?.tds ?? 0;
+    const twf = b?.twf ?? 0;
+    const estimatedNet = round2(estimatedGross - tds - twf);
+    const actualGross = k?.grossAmount ?? 0;
+    const actualNet = k?.netAmount ?? 0;
+    const coverage = estimatedNet > 0 ? Math.round((actualNet / estimatedNet) * 1000) / 10 : 0;
+    return {
+      ugRem: round2(ugRem),
+      pgRem: round2(pgRem),
+      copyRem,
+      allowances,
+      da: round2(da),
+      ta: round2(ta),
+      paperSetter: round2(paperSetter),
+      estimatedGross,
+      estimatedNet,
+      actualGross: round2(actualGross),
+      actualNet: round2(actualNet),
+      tds: round2(tds),
+      twf: round2(twf),
+      coverage,
+      coverageLabel:
+        estimatedGross <= 0
+          ? 'No estimate yet'
+          : coverage >= 99.5
+            ? 'Matches approved net'
+            : `${coverage}% of estimate (net)`
+    };
+  });
+
   protected readonly kpis = computed(() => {
     const k = this.data()?.kpis;
+    const e = this.estimate();
     return [
       {
         label: 'Approved examiners',
@@ -95,6 +138,13 @@ export class VcRemunerationComponent {
         focus: false
       },
       {
+        label: 'Estimated amount',
+        value: rupees(e.estimatedGross),
+        hint: 'UG×20 + PG×25 + DA/TA/PS',
+        tone: 'indigo',
+        focus: false
+      },
+      {
         label: 'Gross amount',
         value: rupees(k?.grossAmount ?? 0),
         hint: 'after TWF · before TDS',
@@ -105,7 +155,7 @@ export class VcRemunerationComponent {
       {
         label: 'Net payable',
         value: rupees(k?.netAmount ?? 0),
-        hint: 'gross − TDS (approved)',
+        hint: 'gross − TDS − TWF (approved)',
         tone: 'green',
         focus: true
       },
@@ -117,6 +167,87 @@ export class VcRemunerationComponent {
         focus: false
       }
     ];
+  });
+
+  protected readonly estimateSplitOptions = computed((): EChartsOption => {
+    const e = this.estimate();
+    return {
+      color: ['#2563eb', '#6d28d9'],
+      tooltip: {
+        trigger: 'item',
+        formatter: (p: any) => `${p.name}<br/><b>${rupees(p.value)}</b> (${p.percent}%)`
+      },
+      legend: {
+        bottom: 0,
+        itemWidth: 8,
+        itemHeight: 8,
+        textStyle: { fontSize: 10, color: '#667085' }
+      },
+      title: {
+        text: rupees(e.copyRem),
+        subtext: 'Copy rem.',
+        left: 'center',
+        top: '28%',
+        textStyle: { fontSize: 14, fontWeight: 700, color: '#1d2939' },
+        subtextStyle: { fontSize: 10, color: '#667085' }
+      },
+      series: [
+        {
+          type: 'pie',
+          radius: ['42%', '64%'],
+          center: ['50%', '38%'],
+          label: { show: false },
+          data: [
+            { name: 'UG × ₹20', value: e.ugRem },
+            { name: 'PG × ₹25', value: e.pgRem }
+          ]
+        }
+      ]
+    };
+  });
+
+  protected readonly estimateCompareOptions = computed((): EChartsOption => {
+    const e = this.estimate();
+    const items = [
+      { name: 'Copy rem.', value: e.copyRem, color: '#2563eb' },
+      { name: 'Allowances', value: e.allowances, color: '#ea580c' },
+      { name: 'Est. gross', value: e.estimatedGross, color: '#6d28d9' },
+      { name: 'Est. net', value: e.estimatedNet, color: '#0f766e' },
+      { name: 'Act. net', value: e.actualNet, color: '#16a34a' }
+    ];
+    return {
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        formatter: (p: any) => `${p[0]?.name}<br/><b>${rupees(p[0]?.value ?? 0)}</b>`
+      },
+      grid: { left: 78, right: 72, top: 4, bottom: 8 },
+      xAxis: {
+        type: 'value',
+        splitLine: { lineStyle: { color: '#f2f4f7' } },
+        axisLabel: { fontSize: 10, color: '#98a2b3', formatter: (v: number) => shortIndian(v) }
+      },
+      yAxis: {
+        type: 'category',
+        inverse: true,
+        axisLabel: { fontSize: 10, color: '#475467' },
+        data: items.map((i) => i.name)
+      },
+      series: [
+        {
+          type: 'bar',
+          barMaxWidth: 12,
+          data: items.map((i) => ({ value: i.value, itemStyle: { color: i.color, borderRadius: [0, 3, 3, 0] } })),
+          label: {
+            show: true,
+            position: 'right',
+            fontSize: 9,
+            color: '#475467',
+            formatter: (p: any) => rupees(p.value)
+          }
+        }
+      ]
+    };
   });
 
   protected readonly statusOptions = computed((): EChartsOption => {
@@ -349,4 +480,8 @@ export class VcRemunerationComponent {
         }
       });
   }
+}
+
+function round2(n: number): number {
+  return Math.round((Number(n) || 0) * 100) / 100;
 }

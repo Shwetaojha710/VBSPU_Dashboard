@@ -32,6 +32,11 @@ export class EchartDirective implements OnDestroy {
       this.chart.on('click', (p) =>
         this.chartClick.emit({ name: p.name, seriesName: p.seriesName, dataIndex: p.dataIndex, value: p.value })
       );
+      // Donut center total follows legend: only sum slices that are still selected.
+      this.chart.on('legendselectchanged', (params: unknown) => {
+        const selected = (params as { selected?: Record<string, boolean> })?.selected;
+        this.syncPieCenterTotal(selected);
+      });
       this.chart.setOption(withConfinedTooltip(this.options()), true);
       this.resizeObserver = new ResizeObserver(() => this.chart?.resize());
       this.resizeObserver.observe(this.host.nativeElement);
@@ -47,5 +52,31 @@ export class EchartDirective implements OnDestroy {
     this.resizeObserver?.disconnect();
     this.chart?.dispose();
     this.chart = null;
+  }
+
+  /** For pie/donut charts with a center title, recount visible (legend-on) slices. */
+  private syncPieCenterTotal(selected: Record<string, boolean> | undefined): void {
+    if (!this.chart || !selected) return;
+    const opt = this.chart.getOption() as {
+      title?: { text?: string } | { text?: string }[];
+      series?: Array<{ type?: string; data?: unknown[] }> | { type?: string; data?: unknown[] };
+    };
+    const seriesList = Array.isArray(opt.series) ? opt.series : opt.series ? [opt.series] : [];
+    const pie = seriesList.find((s) => s?.type === 'pie');
+    if (!pie) return;
+    const titles = Array.isArray(opt.title) ? opt.title : opt.title ? [opt.title] : [];
+    if (!titles.length || titles[0]?.text == null) return;
+
+    let sum = 0;
+    for (const item of pie.data || []) {
+      if (item == null || typeof item !== 'object') continue;
+      const row = item as { name?: string; value?: number };
+      const name = String(row.name ?? '');
+      if (name && selected[name] === false) continue;
+      sum += Number(row.value) || 0;
+    }
+    this.chart.setOption({
+      title: { text: new Intl.NumberFormat('en-IN').format(sum) }
+    });
   }
 }
