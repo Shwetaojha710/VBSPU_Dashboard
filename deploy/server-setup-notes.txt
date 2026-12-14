@@ -1,0 +1,43 @@
+Two live hosts (same server, different folders / ports / branches)
+=================================================================
+
+A) Demo — http://vbspu-dashboard.demoquaeretech.in
+   Branch:  main  OR  deploy/demoquaeretech
+   Path:    /var/www/html/vbspu-dashboard.demoquaeretech.in
+   PM2:     vbspu-api-demo
+   Port:    5060
+   Nginx:   deploy/nginx-demoquaeretech.conf
+   .env:    CORS_ORIGIN=http://vbspu-dashboard.demoquaeretech.in
+            PORT=5060
+            TRUST_PROXY=1
+
+B) University — https://dashboard.vbspuresult.org.in
+   Branch:  deploy/dashboard-vbspuresult
+   Path:    /var/www/html/dashboard.vbspuresult.org.in
+   PM2:     vbspu-api-vbspuresult
+   Port:    5061
+   Nginx:   deploy/nginx-vbspuresult.conf
+   .env:    CORS_ORIGIN=https://dashboard.vbspuresult.org.in
+            PORT=5061
+            TRUST_PROXY=1
+            ALLOW_LAN_CORS=false
+
+One-time for B (vbspuresult)
+----------------------------
+1) DNS: dashboard.vbspuresult.org.in → server IP
+2) sudo mkdir -p /var/www/html/dashboard.vbspuresult.org.in/{frontend,backend}
+3) Copy backend/.env from demo, then change PORT + CORS_ORIGIN as above
+4) Enable nginx + SSL:
+     sudo cp deploy/nginx-vbspuresult.conf /etc/nginx/sites-available/dashboard.vbspuresult.org.in
+     sudo ln -sf /etc/nginx/sites-available/dashboard.vbspuresult.org.in /etc/nginx/sites-enabled/
+     sudo nginx -t && sudo systemctl reload nginx
+     sudo certbot --nginx -d dashboard.vbspuresult.org.in
+
+Deploy
+------
+- Demo site:     git push origin main
+                 (or push deploy/demoquaeretech)
+- University:    git push origin deploy/dashboard-vbspuresult
+
+GitHub secrets (shared): SSH_HOST, SSH_USER, SSH_PRIVATE_KEY
+DEPLOY_PATH secret is no longer required — path comes from the branch.
