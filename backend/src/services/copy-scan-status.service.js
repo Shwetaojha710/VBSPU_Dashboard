@@ -47,6 +47,23 @@ const courseTypeFilter = (alias, level) => {
   return '';
 };
 
+/**
+ * Normalize paper / catch codes so "026/514" and "26/514" match.
+ * Used to join AWARD_SHEET_NEw.CatchNo → LOT.PAPER_CODE for clean course names.
+ */
+const paperKeySql = (columnExpr) => `
+  CASE
+    WHEN CHARINDEX('/', LTRIM(RTRIM(${columnExpr}))) > 0
+      AND TRY_CAST(LEFT(LTRIM(RTRIM(${columnExpr})), CHARINDEX('/', LTRIM(RTRIM(${columnExpr}))) - 1) AS int) IS NOT NULL
+      AND TRY_CAST(SUBSTRING(LTRIM(RTRIM(${columnExpr})), CHARINDEX('/', LTRIM(RTRIM(${columnExpr}))) + 1, 40) AS int) IS NOT NULL
+    THEN CONCAT(
+      CAST(TRY_CAST(LEFT(LTRIM(RTRIM(${columnExpr})), CHARINDEX('/', LTRIM(RTRIM(${columnExpr}))) - 1) AS int) AS varchar(20)),
+      '/',
+      CAST(TRY_CAST(SUBSTRING(LTRIM(RTRIM(${columnExpr})), CHARINDEX('/', LTRIM(RTRIM(${columnExpr}))) + 1, 40) AS int) AS varchar(20))
+    )
+    ELSE LTRIM(RTRIM(${columnExpr}))
+  END`;
+
 const databaseForYear = (year) => `PU_${resolveYear(year)}`;
 const poolForYear = (year) => getPool2ForDatabase(databaseForYear(year));
 
@@ -615,7 +632,6 @@ const getFlapStageDetails = async ({ year, page, pageSize, search }) => {
 const getScanStageDetails = async ({ year, stage, page, pageSize, search }) => {
   const pool = await poolForYear(year);
   const offset = (page - 1) * pageSize;
-  const searchSql = search ? `AND Course LIKE @search` : '';
 
   const req = pool.request();
   req.timeout = 120000;
@@ -648,15 +664,28 @@ const getScanStageDetails = async ({ year, stage, page, pageSize, search }) => {
       ORDER BY scanned DESC
     `);
   } else {
+    // Award sheet Course text is OCR-messy ("COURSE CHEMISTRY SUBJECT").
+    // Resolve clean course from dbo.LOT via CatchNo → PAPER_CODE (normalize 026/x ↔ 26/x).
+    const awardPaperKey = paperKeySql('A.CatchNo');
+    const lotPaperKey = paperKeySql('PAPER_CODE');
+    const awardSearch = search ? `HAVING ISNULL(PC.course, '—') LIKE @search` : '';
     result = await req.query(`
+      ;WITH PaperCourse AS (
+        SELECT
+          ${lotPaperKey} AS paperKey,
+          MAX(NULLIF(LTRIM(RTRIM(COURSE)), '')) AS course
+        FROM dbo.LOT WITH (NOLOCK)
+        WHERE NULLIF(LTRIM(RTRIM(PAPER_CODE)), '') IS NOT NULL
+        GROUP BY ${lotPaperKey}
+      )
       SELECT
-        ISNULL(NULLIF(LTRIM(RTRIM(Course)), ''), '—') AS course,
-        COUNT(*) AS lots,
+        ISNULL(PC.course, '—') AS course,
+        COUNT(DISTINCT NULLIF(LTRIM(RTRIM(A.Lot)), '')) AS lots,
         COUNT(*) AS scanned
-      FROM dbo.AWARD_SHEET_NEw WITH (NOLOCK)
-      WHERE 1 = 1
-        ${searchSql}
-      GROUP BY ISNULL(NULLIF(LTRIM(RTRIM(Course)), ''), '—')
+      FROM dbo.AWARD_SHEET_NEw A WITH (NOLOCK)
+      LEFT JOIN PaperCourse PC ON PC.paperKey = ${awardPaperKey}
+      GROUP BY ISNULL(PC.course, '—')
+      ${awardSearch}
       ORDER BY scanned DESC
     `);
   }
