@@ -7,9 +7,6 @@ A) Demo — http://vbspu-dashboard.demoquaeretech.in
    PM2:     vbspu-api-demo
    Port:    5060
    Nginx:   deploy/nginx-demoquaeretech.conf
-   .env:    CORS_ORIGIN=http://vbspu-dashboard.demoquaeretech.in
-            PORT=5060
-            TRUST_PROXY=1
 
 B) University — https://dashboard.vbspuresult.org.in
    Branch:  deploy/dashboard-vbspuresult
@@ -17,27 +14,34 @@ B) University — https://dashboard.vbspuresult.org.in
    PM2:     vbspu-api-vbspuresult
    Port:    5061
    Nginx:   deploy/nginx-vbspuresult.conf
-   .env:    CORS_ORIGIN=https://dashboard.vbspuresult.org.in
-            PORT=5061
-            TRUST_PROXY=1
-            ALLOW_LAN_CORS=false
 
-One-time for B (vbspuresult)
-----------------------------
-1) DNS: dashboard.vbspuresult.org.in → server IP
-2) sudo mkdir -p /var/www/html/dashboard.vbspuresult.org.in/{frontend,backend}
-3) Copy backend/.env from demo, then change PORT + CORS_ORIGIN as above
-4) Enable nginx + SSL:
-     sudo cp deploy/nginx-vbspuresult.conf /etc/nginx/sites-available/dashboard.vbspuresult.org.in
-     sudo ln -sf /etc/nginx/sites-available/dashboard.vbspuresult.org.in /etc/nginx/sites-enabled/
-     sudo nginx -t && sudo systemctl reload nginx
-     sudo certbot --nginx -d dashboard.vbspuresult.org.in
+---------------------------------------------------------------------------
+FIX 403 Forbidden / 502 on dashboard.vbspuresult.org.in  (run on SERVER SSH)
+---------------------------------------------------------------------------
+# Deploy user cannot create folders under /var/www/html without sudo.
+# Run these ONCE, then re-run GitHub Action on branch deploy/dashboard-vbspuresult.
 
-Deploy
-------
-- Demo site:     git push origin main
-                 (or push deploy/demoquaeretech)
-- University:    git push origin deploy/dashboard-vbspuresult
+sudo mkdir -p /var/www/html/dashboard.vbspuresult.org.in/{frontend,backend/logs}
+sudo chown -R "$USER:$USER" /var/www/html/dashboard.vbspuresult.org.in
 
-GitHub secrets (shared): SSH_HOST, SSH_USER, SSH_PRIVATE_KEY
-DEPLOY_PATH secret is no longer required — path comes from the branch.
+# .env (copy from demo, then set port + CORS)
+cp /var/www/html/vbspu-dashboard.demoquaeretech.in/backend/.env \
+   /var/www/html/dashboard.vbspuresult.org.in/backend/.env
+sed -i 's/^PORT=.*/PORT=5061/' /var/www/html/dashboard.vbspuresult.org.in/backend/.env
+sed -i 's|^CORS_ORIGIN=.*|CORS_ORIGIN=https://dashboard.vbspuresult.org.in|' \
+  /var/www/html/dashboard.vbspuresult.org.in/backend/.env
+grep -q '^TRUST_PROXY=' /var/www/html/dashboard.vbspuresult.org.in/backend/.env \
+  && sed -i 's/^TRUST_PROXY=.*/TRUST_PROXY=1/' /var/www/html/dashboard.vbspuresult.org.in/backend/.env \
+  || echo 'TRUST_PROXY=1' >> /var/www/html/dashboard.vbspuresult.org.in/backend/.env
+
+# Nginx site (if not already): copy from repo deploy/nginx-vbspuresult.conf
+# sudo nginx -t && sudo systemctl reload nginx
+# sudo certbot --nginx -d dashboard.vbspuresult.org.in
+
+# Then: GitHub → Actions → Deploy VBSPU Dashboard → run on deploy/dashboard-vbspuresult
+# Or: git push origin deploy/dashboard-vbspuresult
+
+Optional helper (after pulling latest on server):
+  bash /var/www/html/dashboard.vbspuresult.org.in/backend/../..  # use repo copy:
+  # scp deploy/fix-403-vbspuresult.sh user@server:~/
+  # bash ~/fix-403-vbspuresult.sh
