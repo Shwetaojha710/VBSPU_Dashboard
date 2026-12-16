@@ -178,8 +178,8 @@ export class VcDrilldownComponent implements OnInit {
       },
       {
         label: 'Copies Verified',
-        value: a?.totalPresent ?? 0,
-        hint: a ? `${pct(a.totalPresent, a.totalAttendance)} of ${fmt(a.totalAttendance)}` : '—',
+        value: a?.totalVerified ?? 0,
+        hint: a ? `${pct(a.totalVerified, a.totalAttendance)} of ${fmt(a.totalAttendance)}` : '—',
         tone: 'violet',
         link: '/attendance-verification-summary'
       }
