@@ -10,6 +10,14 @@ import { DashboardStore } from '../../data/dashboard-store.service';
 import { VcNodalComponent } from './vc-nodal.component';
 import { VcCollegesComponent } from './vc-colleges.component';
 import { VcRemunerationComponent } from './vc-remuneration.component';
+import {
+  displayDate,
+  pickExamDate,
+  TOP_CENTRES,
+  TopCentreFilters,
+  TopCentreReport,
+  VcCentresComponent
+} from './vc-centres.component';
 interface PipelineStages {
   barcodeCoded: number;
   allotted: number;
@@ -66,6 +74,8 @@ interface Kpi {
   hint: string;
   tone: 'blue' | 'green' | 'amber' | 'red' | 'violet';
   link?: string;
+  /** Opens this dashboard tab instead of another page. */
+  tab?: VcTab;
 }
 
 const COLORS = {
@@ -77,19 +87,29 @@ const COLORS = {
 
 const TOP_BARS = 15;
 
-type VcTab = 'evaluation' | 'remuneration' | 'nodal' | 'colleges';
+type VcTab = 'evaluation' | 'remuneration' | 'nodal' | 'centres' | 'colleges';
 
 const TABS: { id: VcTab; label: string; hint: string; icon: string }[] = [
   { id: 'evaluation', label: 'Attendance & Copy Verification', hint: 'pipeline · course · subject · lots', icon: 'E' },
   { id: 'remuneration', label: 'Examiner Remuneration', hint: 'payments · approval · subject-wise', icon: '₹' },
   { id: 'nodal', label: 'Nodal Centre Copy Count', hint: 'copies per nodal / exam centre', icon: 'N' },
+  { id: 'centres', label: 'Major Examination Centres', hint: 'top 10 centres · meeting wise', icon: 'M' },
   { id: 'colleges', label: 'Colleges', hint: 'govt · semi-govt · private', icon: 'C' }
 ];
 
 /** VC drill-down: university KPIs → evaluation by course → subject → lots, plus attendance. */
 @Component({
   selector: 'app-vc-drilldown',
-  imports: [RouterLink, FormsModule, DecimalPipe, EchartDirective, VcRemunerationComponent, VcNodalComponent, VcCollegesComponent],
+  imports: [
+    RouterLink,
+    FormsModule,
+    DecimalPipe,
+    EchartDirective,
+    VcRemunerationComponent,
+    VcNodalComponent,
+    VcCentresComponent,
+    VcCollegesComponent
+  ],
   templateUrl: './vc-drilldown.component.html',
   styleUrl: './vc-drilldown.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -114,6 +134,8 @@ export class VcDrilldownComponent implements OnInit {
   protected readonly lotBreakdown = signal<BreakdownResponse | null>(null);
   protected readonly trend = signal<TrendResponse | null>(null);
   protected readonly trendMode = signal<'cumulative' | 'daily'>('cumulative');
+  /** Top 10 exam centres for today's (or the latest) exam date — feeds the Major exam centres tile. */
+  protected readonly topCentres = signal<TopCentreReport | null>(null);
 
   protected readonly course = signal<string | null>(null);
   protected readonly subject = signal<string | null>(null);
@@ -170,16 +192,18 @@ export class VcDrilldownComponent implements OnInit {
         link: '/copy-scan-status'
       },
       {
-        label: 'Not yet allotted',
-        value: Math.max(coded - allotted, 0),
-        hint: 'coded, no evaluator',
+        label: 'Major exam centres',
+        value: this.topCentres()?.summary.totalStudents ?? 0,
+        hint: this.topCentres()
+          ? `top ${TOP_CENTRES} centres · ${displayDate(this.topCentres()!.examDate)}`
+          : `top ${TOP_CENTRES} centres`,
         tone: 'red',
-        link: '/copy-scan-status'
+        tab: 'centres'
       },
       {
         label: 'Copies Verified',
-        value: a?.totalPresent ?? 0,
-        hint: a ? `${pct(a.totalPresent, a.totalAttendance)} of ${fmt(a.totalAttendance)}` : '—',
+        value: a?.totalVerified ?? 0,
+        hint: a ? `${pct(a.totalVerified, a.totalAttendance)} of ${fmt(a.totalAttendance)}` : '—',
         tone: 'violet',
         link: '/attendance-verification-summary'
       }
@@ -320,6 +344,7 @@ export class VcDrilldownComponent implements OnInit {
   protected readonly hiddenSubjects = computed(() => Math.max((this.subjectBreakdown()?.rows.length ?? 0) - TOP_BARS, 0));
 
   ngOnInit(): void {
+    this.loadTopCentres();
     this.http
       .get<{ years: string[]; defaultYear: string }>(`${environment.apiUrl}/dashboard/copy-scan-status/filters`)
       .subscribe({
@@ -510,6 +535,23 @@ export class VcDrilldownComponent implements OnInit {
     if (course) params = params.set('course', course);
     if (course && subject) params = params.set('subject', subject);
     return params;
+  }
+
+  private loadTopCentres(): void {
+    this.http.get<TopCentreFilters>(`${environment.apiUrl}/dashboard/top-centre-meeting-wise/filters`).subscribe({
+      next: (f) => {
+        const examDate = pickExamDate(f.dates ?? []);
+        if (!examDate) return;
+        const params = new HttpParams()
+          .set('examDate', examDate)
+          .set('collegeType', f.defaultCollegeType || 'SELF FINANCE')
+          .set('top', String(TOP_CENTRES));
+        this.http
+          .get<TopCentreReport>(`${environment.apiUrl}/dashboard/top-centre-meeting-wise`, { params })
+          .subscribe({ next: (res) => this.topCentres.set(res), error: () => this.topCentres.set(null) });
+      },
+      error: () => this.topCentres.set(null)
+    });
   }
 
   private loadSummary(): void {

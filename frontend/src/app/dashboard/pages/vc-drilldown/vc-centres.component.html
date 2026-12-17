@@ -1,0 +1,122 @@
+<header class="section__head">
+  <div>
+    <h2>Major Examination Centres</h2>
+    <p>Top {{ topN }} exam centres by peak-meeting students for the selected exam date</p>
+  </div>
+  <div class="section__tools">
+    <label class="field">
+      <span>Exam date</span>
+      <select
+        [disabled]="!dates().length || loading()"
+        (change)="onDateChange($any($event.target).value)"
+        aria-label="Exam date"
+      >
+        @for (d of dates(); track d) {
+          <option [value]="d" [selected]="d === examDate()">{{ displayDate(d) }}</option>
+        } @empty {
+          <option value="">No exam dates</option>
+        }
+      </select>
+    </label>
+    <label class="field">
+      <span>College type</span>
+      <select [disabled]="loading()" (change)="onTypeChange($any($event.target).value)" aria-label="College type">
+        @for (t of collegeTypes(); track t) {
+          <option [value]="t" [selected]="t === collegeType()">{{ t }}</option>
+        }
+      </select>
+    </label>
+    <a class="link" routerLink="/top-centre-meeting-wise">Open full report →</a>
+  </div>
+</header>
+
+@if (error()) {
+  <p class="error" role="alert">{{ error() }}</p>
+}
+
+<div class="kpis">
+  @for (k of kpis(); track k.label) {
+    <div class="kpi kpi--{{ k.tone }}">
+      <span class="kpi__label">{{ k.label }}</span>
+      <strong class="kpi__value">{{ k.value }}</strong>
+      <span class="kpi__hint">{{ k.hint }}</span>
+    </div>
+  }
+</div>
+
+<article class="card card--block">
+  <header class="card__head">
+    <div>
+      <h3>Students by exam centre (meeting wise)</h3>
+      <span class="card__sub">click a centre to see its meetings · ▲ = peak meeting</span>
+    </div>
+    @if (selected()) {
+      <button type="button" class="btn" (click)="clearSelection()">Clear selection</button>
+    }
+  </header>
+  @if (loading()) {
+    <div class="card__loading">Loading…</div>
+  }
+  <div class="chart chart--nodal chart--clickable" [appEchart]="centreOptions()" [clickWholeCategory]="true" (chartClick)="onCentreClick($event)"></div>
+</article>
+
+@if (selectedCentre(); as c) {
+  <article class="card card--block" id="vc-centre-detail">
+    <header class="card__head">
+      <div>
+        <h3>#{{ c.rank }} · {{ c.centerCode }} – {{ c.centerName }}</h3>
+        <span class="card__sub">
+          {{ c.district }} · {{ c.collegeType }} · {{ fmt(c.totalStudents) }} students · peak {{ fmt(c.maxMeetingCount) }}
+        </span>
+      </div>
+    </header>
+    <div class="chart" [style.height.px]="meetingChartHeight()" [appEchart]="meetingOptions()"></div>
+  </article>
+}
+
+<article class="card card--block">
+  <header class="card__head">
+    <div>
+      <h3>Top {{ topN }} centres list</h3>
+      <span class="card__sub">Exam date {{ displayDate(examDate()) }} · {{ collegeType() }}</span>
+    </div>
+  </header>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Rank</th>
+          <th>Centre code</th>
+          <th>Centre name</th>
+          <th>District</th>
+          <th>College type</th>
+          <th>Meetings</th>
+          <th class="num">Peak meeting</th>
+          <th class="num">Total students</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (c of centres(); track c.centerCode) {
+          <tr class="row--click" [class.row--selected]="isSelected(c)" (click)="selectRow(c)">
+            <td>{{ c.rank }}</td>
+            <td><b>{{ c.centerCode }}</b></td>
+            <td class="wrap">{{ c.centerName || '—' }}</td>
+            <td>{{ c.district || '—' }}</td>
+            <td>{{ c.collegeType || '—' }}</td>
+            <td class="wrap">
+              @for (m of c.meetings; track $index) {
+                <span class="meet" [class.meet--peak]="m.isPeak">{{ m.meeting }}: {{ fmt(m.studentCount) }}</span>
+              }
+            </td>
+            <td class="num"><b>{{ fmt(c.maxMeetingCount) }}</b></td>
+            <td class="num">{{ fmt(c.totalStudents) }}</td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="8" class="empty">{{ loading() ? 'Loading…' : 'No centres for this exam date.' }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</article>

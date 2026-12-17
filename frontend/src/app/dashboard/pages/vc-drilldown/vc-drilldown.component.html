@@ -30,11 +30,19 @@
 
   <div class="kpis">
     @for (k of kpis(); track k.label) {
-      <a class="kpi kpi--{{ k.tone }}" [routerLink]="k.link">
-        <span class="kpi__label">{{ k.label }}</span>
-        <strong class="kpi__value">{{ k.value | number }}</strong>
-        <span class="kpi__hint">{{ k.hint }}</span>
-      </a>
+      @if (k.tab) {
+        <button type="button" class="kpi kpi--button kpi--{{ k.tone }}" (click)="setTab(k.tab)">
+          <span class="kpi__label">{{ k.label }}</span>
+          <strong class="kpi__value">{{ k.value | number }}</strong>
+          <span class="kpi__hint">{{ k.hint }}</span>
+        </button>
+      } @else {
+        <a class="kpi kpi--{{ k.tone }}" [routerLink]="k.link">
+          <span class="kpi__label">{{ k.label }}</span>
+          <strong class="kpi__value">{{ k.value | number }}</strong>
+          <span class="kpi__hint">{{ k.hint }}</span>
+        </a>
+      }
     }
   </div>
 
@@ -232,6 +240,9 @@
   }
   @if (year() && tab() === 'nodal') {
     <app-vc-nodal [year]="year()" />
+  }
+  @if (tab() === 'centres') {
+    <app-vc-centres />
   }
   @if (year() && tab() === 'colleges') {
     <app-vc-colleges [year]="year()" />
