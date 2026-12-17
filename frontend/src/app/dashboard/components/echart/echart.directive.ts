@@ -19,6 +19,11 @@ function withConfinedTooltip(opts: EChartsOption): EChartsOption {
 @Directive({ selector: '[appEchart]' })
 export class EchartDirective implements OnDestroy {
   readonly options = input.required<EChartsOption>({ alias: 'appEchart' });
+  /**
+   * Bar charts with a category x-axis: a click anywhere in a category's column (empty space above a
+   * short bar, or its axis label) counts as a click on that category, not only a hit on the bar.
+   */
+  readonly clickWholeCategory = input(false);
   readonly chartClick = output<EChartClick>();
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -29,9 +34,13 @@ export class EchartDirective implements OnDestroy {
     afterNextRender(async () => {
       const echarts = await import('echarts');
       this.chart = echarts.init(this.host.nativeElement, undefined, { renderer: 'canvas' });
-      this.chart.on('click', (p) =>
-        this.chartClick.emit({ name: p.name, seriesName: p.seriesName, dataIndex: p.dataIndex, value: p.value })
-      );
+      this.chart.on('click', (p) => {
+        if (this.clickWholeCategory()) return; // handled by the zrender click below
+        this.chartClick.emit({ name: p.name, seriesName: p.seriesName, dataIndex: p.dataIndex, value: p.value });
+      });
+      this.chart.getZr().on('click', (e: { offsetX: number; offsetY: number }) => {
+        if (this.clickWholeCategory()) this.emitCategoryAt(e.offsetX, e.offsetY);
+      });
       // Donut center total follows legend: only sum slices that are still selected.
       this.chart.on('legendselectchanged', (params: unknown) => {
         const selected = (params as { selected?: Record<string, boolean> })?.selected;
@@ -46,6 +55,27 @@ export class EchartDirective implements OnDestroy {
       const opts = this.options();
       this.chart?.setOption(withConfinedTooltip(opts), true);
     });
+  }
+
+  /** Maps a pixel to the x-axis category under it (plot area or the label strip below it). */
+  private emitCategoryAt(x: number, y: number): void {
+    const chart = this.chart;
+    if (!chart) return;
+    const opt = chart.getOption() as { xAxis?: Array<{ type?: string; data?: unknown[] }> };
+    const axis = opt.xAxis?.[0];
+    const categories = axis?.type === 'category' ? (axis.data ?? []) : [];
+    if (!categories.length) return;
+    // Clicks below the plot (on rotated axis labels) are mapped at the plot's bottom edge.
+    // Legend / title clicks fall outside the grid and are ignored by containPixel.
+    const bottom = chart.convertToPixel({ gridIndex: 0 }, [0, 0]) as number[] | undefined;
+    const probeY = bottom && Number.isFinite(bottom[1]) && y > bottom[1] ? bottom[1] - 1 : y;
+    if (!chart.containPixel({ gridIndex: 0 }, [x, probeY])) return;
+    const point = chart.convertFromPixel({ gridIndex: 0 }, [x, probeY]) as number[] | undefined;
+    const index = Math.round(point?.[0] ?? -1);
+    if (index < 0 || index >= categories.length) return;
+    const raw = categories[index];
+    const name = raw && typeof raw === 'object' ? String((raw as { value?: unknown }).value ?? '') : String(raw);
+    this.chartClick.emit({ name, dataIndex: index, value: undefined });
   }
 
   ngOnDestroy(): void {

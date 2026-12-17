@@ -369,3 +369,34 @@
     min-height: 260px;
   }
 }
+
+/* Major Examination Centres list: clickable rows, meeting chips. */
+.table .row--click {
+  cursor: pointer;
+
+  &:hover td {
+    background: #f8fafc;
+  }
+}
+
+.table .row--selected td,
+.table .row--selected:hover td {
+  background: #eff6ff;
+}
+
+.meet {
+  display: inline-block;
+  margin: 0 4px 2px 0;
+  padding: 1px 6px;
+  border: 1px solid #e4e7ec;
+  border-radius: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.meet--peak {
+  border-color: #fdba74;
+  background: #fff7ed;
+  color: #9a3412;
+  font-weight: 700;
+}
