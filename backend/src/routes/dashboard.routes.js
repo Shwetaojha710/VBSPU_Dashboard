@@ -44,5 +44,6 @@ router.get('/nodal-centre-copy-count', dashboardController.getNodalCentreCopyCou
 router.get('/examiner-subject-copy/filters', dashboardController.getExaminerSubjectCopyFilters);
 router.get('/examiner-subject-copy', dashboardController.getExaminerSubjectCopy);
 router.get('/evaluation-report', dashboardController.getEvaluationReport);
+router.get('/result-analysis', dashboardController.getResultAnalysis);
 
 module.exports = router;
