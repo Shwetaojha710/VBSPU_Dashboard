@@ -1,6 +1,6 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, HostListener, inject, linkedSignal, OnInit, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, ElementRef, HostListener, inject, linkedSignal, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import type { EChartsOption } from 'echarts';
@@ -350,6 +350,9 @@ const KPI_ICONS: Record<string, IconName> = {
 const CENTRE_PALETTE = ['#174999', '#2685b7', '#379f8f', '#5078b7', '#28465d', '#0049c7', '#8ea9c4', '#107eff', '#3f5474', '#a8bbc9'];
 const OTHERS_COLOR = '#dce6ee';
 
+/** One clearly different colour per paper in Result Analysis. */
+const PAPER_PALETTE = ['#2563eb', '#16a34a', '#f59e0b', '#dc2626', '#7c3aed', '#0891b2', '#db2777', '#65a30d', '#ea580c', '#4f46e5', '#0d9488', '#a16207'];
+
 /** Choices for how many bars a chart shows. 0 means all. */
 const CHART_LIMITS = [
   { value: 10, label: 'Top 10' },
@@ -460,7 +463,43 @@ export class EvaluationReportComponent implements OnInit {
   protected readonly ra = signal<RaAnalysis | null>(null);
   protected readonly raLoading = signal(false);
   protected readonly raError = signal('');
+  /** Typed text that narrows the course list. */
+  protected readonly raCourseQuery = signal('');
   private raSeq = 0;
+
+  /** Courses matching the typed text. The selected course always stays in the list. */
+  protected readonly raCourseOptions = computed(() => {
+    const q = this.raCourseQuery().trim();
+    const selected = this.raCourseId();
+    return this.raCourses().filter((c) => c.courseId === selected || !q || matchesSearch(`${c.course} ${c.type}`, q));
+  });
+
+  /** Course dropdown: a button that opens a panel with its own search box. */
+  protected readonly raCourseOpen = signal(false);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  protected readonly raCourseLabel = computed(() => {
+    const c = this.raCourses().find((x) => x.courseId === this.raCourseId());
+    return c ? `${c.course}${c.type ? ` (${c.type})` : ''}` : 'Choose a course';
+  });
+
+  protected toggleRaCourse(): void {
+    this.raCourseOpen.update((open) => !open);
+  }
+
+  protected pickRaCourse(courseId: number): void {
+    this.raCourseOpen.set(false);
+    this.raCourseQuery.set('');
+    this.selectRaCourse(courseId);
+  }
+
+  /** Clicking anywhere outside the course dropdown closes it. */
+  @HostListener('document:click', ['$event'])
+  protected onDocumentClick(event: Event): void {
+    if (this.raCourseOpen() && !this.host.nativeElement.contains(event.target as Node)) {
+      this.raCourseOpen.set(false);
+    }
+  }
 
   /** Opening the Result Status tab loads the course list once. */
   protected selectTab(key: TabKey): void {
@@ -516,14 +555,16 @@ export class EvaluationReportComponent implements OnInit {
   }
 
   /** Search: loads the paper bands and the aggregate for the chosen course and semester. */
-  protected loadRa(): void {
+  protected loadRa(fresh = false): void {
     const courseId = this.raCourseId();
     const sem = this.raSem();
     if (!courseId || !sem) return;
     const seq = ++this.raSeq;
     this.raLoading.set(true);
     this.raError.set('');
-    this.http.get<RaAnalysis>(this.raUrl({ courseId: String(courseId), sem })).subscribe({
+    const params: Record<string, string> = { courseId: String(courseId), sem };
+    if (fresh) params['fresh'] = '1';
+    this.http.get<RaAnalysis>(this.raUrl(params)).subscribe({
       next: (res) => {
         if (seq !== this.raSeq) return;
         this.ra.set(res);
@@ -553,7 +594,11 @@ export class EvaluationReportComponent implements OnInit {
     const a = this.ra();
     const course = this.raCourses().find((c) => c.courseId === this.raCourseId());
     if (!a || !course) return 'Marks bands for each paper, and the student aggregate, for one course and semester.';
-    return `${course.course} · Semester ${a.semNo} · Report as on ${reportStamp(a.loadedAt)}`;
+    return `${course.course} · Semester ${a.semNo} · Data as on ${reportStamp(a.loadedAt)}`;
+  }
+
+  protected raColor(index: number): string {
+    return PAPER_PALETTE[index % PAPER_PALETTE.length];
   }
 
   protected paperCells(p: RaPaper): number[] {
@@ -577,12 +622,12 @@ export class EvaluationReportComponent implements OnInit {
         splitLine: { lineStyle: { color: '#e2eaf0' } },
       },
       series: papers.map((p, i) => {
-        const color = CENTRE_PALETTE[i % CENTRE_PALETTE.length];
+        const color = PAPER_PALETTE[i % PAPER_PALETTE.length];
         return {
           name: `${p.code} · ${p.title}`,
           type: 'line' as const,
           smooth: false,
-          symbolSize: 6,
+          symbolSize: 7,
           itemStyle: { color },
           lineStyle: { color, width: 2 },
           data: this.paperCells(p),

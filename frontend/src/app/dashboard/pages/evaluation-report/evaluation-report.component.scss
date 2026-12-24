@@ -533,6 +533,92 @@
   color: var(--color-text-primary);
 }
 
+// Course dropdown with a search box inside it.
+.combo {
+  position: relative;
+}
+
+.combo__button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+
+.combo__panel {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  margin-top: 4px;
+  padding: 8px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: var(--radius-panel);
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(21, 29, 88, 0.12);
+}
+
+.combo__search {
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.combo__list {
+  max-height: 280px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.combo__item {
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  color: var(--color-text-primary);
+  cursor: pointer;
+
+  &:hover {
+    background: #eaf4fb;
+  }
+}
+
+.combo__item--on {
+  background: #eaf3fa;
+  font-weight: 600;
+  color: #174999;
+}
+
+.combo__empty {
+  padding: 8px 10px;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+// Colour dot for each paper, matching its line in the chart.
+.paper-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
 .ra-loading {
   display: flex;
   align-items: center;
