@@ -47,8 +47,11 @@ const listSemesters = (courseId) =>
   });
 
 /** Paper-wise bands plus the student-wise aggregate, for one course and semester. */
-const getAnalysis = (courseId, semNo) =>
-  remember(`analysis|${courseId}|${semNo}`, async () => {
+const getAnalysis = (courseId, semNo, fresh = false) => {
+  const key = `analysis|${courseId}|${semNo}`;
+  // Search asks for a fresh read, so the stamp shows the time the database was read.
+  if (fresh) memo.delete(key);
+  return remember(key, async () => {
     const papers = await runAction(3, courseId, semNo);
     const aggregateRows = await runAction(4, courseId, semNo);
     const agg = aggregateRows[0] ?? {};
@@ -78,5 +81,6 @@ const getAnalysis = (courseId, semNo) =>
       },
     };
   });
+};
 
 module.exports = { listCourses, listSemesters, getAnalysis };
