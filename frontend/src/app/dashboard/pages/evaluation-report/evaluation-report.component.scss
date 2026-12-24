@@ -961,70 +961,7 @@
   color: var(--color-text-secondary);
 }
 
-// Print / Excel sheet for College Wise: plain black-on-white table in the portal's layout.
-// Hidden on screen; shown only when printing (see print() in the component).
-.print-sheet {
-  display: none;
-}
-
-.sheet {
-  width: 100%;
-  border-collapse: collapse;
-  color: #000;
-  font-size: 11px;
-
-  th,
-  td {
-    padding: 3px 5px;
-    border: 1px solid #666;
-    text-align: left;
-    vertical-align: top;
-  }
-
-  thead th {
-    background: #eaf3fa;
-  }
-
-  .num {
-    text-align: right;
-  }
-
-  .sheet__group td {
-    background: #eaf3fa;
-    font-weight: 700;
-  }
-
-  .sheet__sub td,
-  tfoot td {
-    background: #f4f9fc;
-    font-weight: 700;
-  }
-}
-
-.sheet--title {
-  td {
-    border: 0;
-    padding: 0;
-  }
-
-  .sheet__uni {
-    padding-bottom: 4px;
-    font-size: 16px;
-    font-weight: 700;
-    text-align: center;
-  }
-
-  .sheet__caption {
-    padding-bottom: 8px;
-    font-size: 12px;
-  }
-}
-
 @media print {
-  .print-sheet {
-    display: block;
-  }
-
   .toolbar,
   .filters,
   .chart-head .field,

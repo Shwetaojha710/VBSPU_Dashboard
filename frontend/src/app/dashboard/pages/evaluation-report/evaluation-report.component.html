@@ -26,7 +26,7 @@
       </p>
     </div>
     <div class="toolbar">
-      <button type="button" class="btn" (click)="exportCsv()" [disabled]="!data()"><app-icon [name]="'download'" [size]="16"></app-icon>{{ activeTab() === 'college' ? 'Excel' : 'Excel (CSV)' }}</button>
+      <button type="button" class="btn" (click)="exportExcel()" [disabled]="!data()"><app-icon [name]="'download'" [size]="16"></app-icon>Excel</button>
       <button type="button" class="btn" (click)="print()" [disabled]="!data()">Print</button>
       <button type="button" class="btn btn--primary" (click)="load(true)" [disabled]="loading() || updating()">Refresh</button>
     </div>
@@ -445,65 +445,6 @@
     }
 
     @case ('college') {
-      @if (data()) {
-        <div class="print-sheet" id="college-print-sheet">
-          <table class="sheet sheet--title">
-            <tr><td colspan="9" class="sheet__uni">Veer Bahadur Singh Purvanchal University, Jaunpur</td></tr>
-            <tr><td colspan="9" class="sheet__caption"><b>College Wise Students at Exam Centre</b> - {{ sheet().caption }} - Report as on {{ sheet().asOf }}</td></tr>
-          </table>
-          <table class="sheet">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>College Code</th>
-                <th>College Name</th>
-                <th>Centre Code</th>
-                <th>Exam Centre</th>
-                <th>Nodal Centre</th>
-                <th class="num">Students</th>
-                <th class="num">Male</th>
-                <th class="num">Female</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (g of sheet().groups; track $index) {
-                @if (g.title) {
-                  <tr class="sheet__group"><td colspan="9">{{ g.title }}</td></tr>
-                }
-                @for (r of g.rows; track $index; let i = $index) {
-                  <tr>
-                    <td>{{ i + 1 }}</td>
-                    <td>{{ r.collegeCode }}</td>
-                    <td>{{ r.collegeName }}</td>
-                    <td>{{ r.examCentreCode || '-' }}</td>
-                    <td>{{ r.examCentreCode ? (r.examCentre ?? '') : 'Exam centre not found' }}</td>
-                    <td>{{ r.nodalCentreCode || '-' }}</td>
-                    <td class="num">{{ r.students }}</td>
-                    <td class="num">{{ r.male }}</td>
-                    <td class="num">{{ r.female }}</td>
-                  </tr>
-                }
-                @if (g.label) {
-                  <tr class="sheet__sub">
-                    <td colspan="6">{{ g.label }}</td>
-                    <td class="num">{{ g.totals.students }}</td>
-                    <td class="num">{{ g.totals.male }}</td>
-                    <td class="num">{{ g.totals.female }}</td>
-                  </tr>
-                }
-              }
-            </tbody>
-            <tfoot>
-              <tr>
-                <td colspan="6">Total</td>
-                <td class="num">{{ sheet().totals.students }}</td>
-                <td class="num">{{ sheet().totals.male }}</td>
-                <td class="num">{{ sheet().totals.female }}</td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      }
       <div class="filters">
         <label class="field">
           <span class="field__label">Nodal centre</span>
