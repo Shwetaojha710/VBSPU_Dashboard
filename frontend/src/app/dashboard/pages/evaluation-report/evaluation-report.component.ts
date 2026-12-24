@@ -56,6 +56,14 @@ interface CollegeRow {
   female: number;
 }
 
+/** One block of the College Wise report: "Campus", "Colleges", or the whole list when not split. */
+interface SheetGroup {
+  title: string | null;
+  label: string | null;
+  rows: CollegeRow[];
+  totals: { students: number; male: number; female: number };
+}
+
 interface NodalReporting {
   nodalCentreCode: string;
   total: number;
@@ -190,6 +198,16 @@ const chartName = (code: string, name: string, max: number): string => {
 };
 
 const fmt = (n: number): string => n.toLocaleString('en-IN');
+
+const UNIVERSITY_NAME = 'Veer Bahadur Singh Purvanchal University, Jaunpur';
+
+/** "dd-MM-yyyy hh:mm AM/PM", as the portal prints it. */
+const reportStamp = (iso: string): string => {
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, '0');
+  const h = d.getHours();
+  return `${p(d.getDate())}-${p(d.getMonth() + 1)}-${d.getFullYear()} ${p(h % 12 || 12)}:${p(d.getMinutes())} ${h < 12 ? 'AM' : 'PM'}`;
+};
 
 /** The name from the database often starts with the code ("601 - TILAKDHARI..."). Drop that copy so the code shows once. */
 const bareName = (code: string, name: string): string => {
@@ -833,6 +851,80 @@ export class EvaluationReportComponent implements OnInit {
     };
   });
 
+  /** Layout of the College Wise report as the portal exports it: campus block, colleges block, totals. */
+  protected readonly sheet = computed(() => {
+    const table = this.collegeTable();
+    const report = this.data();
+    const sum = (rows: CollegeRow[]) => ({
+      students: rows.reduce((t, r) => t + r.students, 0),
+      male: rows.reduce((t, r) => t + r.male, 0),
+      female: rows.reduce((t, r) => t + r.female, 0),
+    });
+    const groups: SheetGroup[] =
+      this.collegeCampus() === 'separate'
+        ? [
+            { title: 'Campus', label: 'Total Campus', rows: table.rows.filter((r) => r.type === 'campus') },
+            { title: 'Colleges', label: 'Total Colleges', rows: table.rows.filter((r) => r.type !== 'campus') },
+          ]
+            .filter((g) => g.rows.length > 0)
+            .map((g) => ({ ...g, totals: sum(g.rows) }))
+        : [{ title: null, label: null, rows: table.rows, totals: sum(table.rows) }];
+    const caption = campusCaption(this.collegeCampus());
+    return {
+      groups,
+      totals: table.totals,
+      caption: caption.charAt(0).toUpperCase() + caption.slice(1),
+      asOf: report ? reportStamp(report.loadedAt) : '',
+    };
+  });
+
+  /** Excel file in the same layout as the portal's export (an HTML table that Excel opens as .xls). */
+  private exportCollegeExcel(): void {
+    const s = this.sheet();
+    const esc = escapeHtml;
+    const num = (n: number) => `<td class="num">${n}</td>`;
+    const totalCells = (t: SheetGroup['totals']) => `${num(t.students)}${num(t.male)}${num(t.female)}`;
+    const body = s.groups
+      .map((g) => {
+        const head = g.title
+          ? `<tr style="font-weight:bold;background:#eaf3fa"><td colspan="9">${esc(g.title)}</td></tr>`
+          : '';
+        const rows = g.rows
+          .map(
+            (r, i) =>
+              `<tr><td class="sno">${i + 1}</td><td class="txt">${esc(r.collegeCode)}</td><td class="wide">${esc(r.collegeName)}</td>` +
+              `<td class="txt">${esc(r.examCentreCode || '-')}</td>` +
+              `<td class="wide">${esc(r.examCentreCode ? (r.examCentre ?? '') : 'Exam centre not found')}</td>` +
+              `<td class="txt">${esc(r.nodalCentreCode || '-')}</td>${num(r.students)}${num(r.male)}${num(r.female)}</tr>`
+          )
+          .join('');
+        const sub = g.label
+          ? `<tr style="font-weight:bold"><td colspan="6">${esc(g.label)}</td>${totalCells(g.totals)}</tr>`
+          : '';
+        return head + rows + sub;
+      })
+      .join('');
+    const headers = ['#', 'College Code', 'College Name', 'Centre Code', 'Exam Centre', 'Nodal Centre']
+      .map((h) => `<th>${h}</th>`)
+      .join('');
+    const html =
+      `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8">` +
+      `<style>.txt,.wide{mso-number-format:"\\@";}</style></head><body>` +
+      `<table border="1"><tr><td colspan="9" align="center"><h3>${esc(UNIVERSITY_NAME)}</h3></td></tr>` +
+      `<tr><td colspan="9"><b>College Wise Students at Exam Centre</b> - ${esc(s.caption)} - Report as on ${esc(s.asOf)}</td></tr></table>` +
+      `<table border="1"><thead><tr>${headers}<th>Students</th><th>Male</th><th>Female</th></tr></thead>` +
+      `<tbody>${body}</tbody>` +
+      `<tfoot><tr style="font-weight:bold;background:#eaf3fa"><td colspan="6">Total</td>${totalCells(s.totals)}</tr></tfoot>` +
+      `</table></body></html>`;
+    const blob = new Blob(['\uFEFF' + html], { type: 'application/vnd.ms-excel;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `CollegeWiseStudentsatExamCentre_${new Date().toISOString().slice(0, 10).replace(/-/g, '')}.xls`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   // ---------- Centres Reporting ----------
 
   protected readonly centresKpis = computed<Kpi[]>(() => {
@@ -1210,6 +1302,10 @@ export class EvaluationReportComponent implements OnInit {
   }
 
   protected exportCsv(): void {
+    if (this.activeTab() === 'college') {
+      this.exportCollegeExcel();
+      return;
+    }
     const tab = this.activeTab();
     let header: string[];
     let body: (string | number)[][];
@@ -1264,7 +1360,24 @@ export class EvaluationReportComponent implements OnInit {
     URL.revokeObjectURL(url);
   }
 
+  /** College Wise prints the portal layout (the hidden sheet); other tabs print the page as shown. */
   protected print(): void {
+    if (this.activeTab() !== 'college') {
+      window.print();
+      return;
+    }
+    const style = document.createElement('style');
+    style.textContent =
+      '@page { size: A4 landscape; margin: 10mm; }' +
+      '@media print { body * { visibility: hidden !important; } ' +
+      '#college-print-sheet, #college-print-sheet * { visibility: visible !important; } ' +
+      '#college-print-sheet { display: block !important; position: absolute; left: 0; top: 0; width: 100%; } }';
+    document.head.appendChild(style);
+    const cleanup = () => {
+      style.remove();
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
     window.print();
   }
 }
