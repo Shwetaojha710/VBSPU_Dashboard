@@ -61,7 +61,7 @@ const cached = (load, ttlMs, name) => {
     return pending;
   };
 
-  return () => {
+  const read = () => {
     if (!entry) {
       return refresh();
     }
@@ -70,6 +70,8 @@ const cached = (load, ttlMs, name) => {
     }
     return Promise.resolve(entry.value);
   };
+  read.refresh = () => refresh();
+  return read;
 };
 
 module.exports = cached;

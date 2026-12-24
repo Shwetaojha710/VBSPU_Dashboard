@@ -14,6 +14,7 @@ const topCentreMeetingWiseService = require('../services/top-centre-meeting-wise
 const remunerationSummaryService = require('../services/remuneration-summary.service');
 const nodalCentreCopyCountService = require('../services/nodal-centre-copy-count.service');
 const examinerSubjectCopyService = require('../services/examiner-subject-copy.service');
+const evaluationReportService = require('../services/evaluation-report.service');
 const vcSummaryService = require('../services/vc-summary.service');
 const vcExtrasService = require('../services/vc-extras.service');
 const ApiError = require('../utils/ApiError');
@@ -495,7 +496,18 @@ const getExaminerSubjectCopy = async (req, res, next) => {
   }
 };
 
+const getEvaluationReport = async (req, res, next) => {
+  try {
+    const load = req.query.fresh === '1' ? evaluationReportService.refreshReport : evaluationReportService.getReport;
+    res.status(200).json(await load());
+  } catch (err) {
+    console.error('Evaluation report failed:', err.message);
+    next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
+  }
+};
+
 module.exports = {
+  getEvaluationReport,
   getNodalCentreCopyCountFilters,
   getNodalCentreCopyCount,
   getExaminerSubjectCopyFilters,
