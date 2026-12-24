@@ -143,7 +143,33 @@ interface Kpi {
   note: string;
 }
 
-const METRIC_KEYS: (keyof Metrics)[] = ['received', 'flapScanned', 'allotted', 'checked', 'awardScanned'];
+interface RaCourse {
+  courseId: number;
+  course: string;
+  type: string;
+}
+
+/** One paper: its students in each band. Band order: Absent / UFM is separate; then pass line to 50, 50-60, 60-75, 75 and above. */
+interface RaPaper {
+  code: string;
+  title: string;
+  subject: string;
+  absent: number;
+  pending: number;
+  bands: number[];
+  total: number;
+  minTh: number | null;
+}
+
+interface RaAnalysis {
+  loadedAt: string;
+  courseId: number;
+  semNo: string;
+  papers: RaPaper[];
+  aggregate: { absent: number; pending: number; bands: number[]; total: number; minPct: number | null };
+}
+
+const METRIC_KEYS: (keyof Metrics)[] =['received', 'flapScanned', 'allotted', 'checked', 'awardScanned'];
 
 const ZERO: Metrics = { received: 0, flapScanned: 0, allotted: 0, checked: 0, awardScanned: 0 };
 
@@ -198,6 +224,9 @@ const chartName = (code: string, name: string, max: number): string => {
 
 const fmt = (n: number): string => n.toLocaleString('en-IN');
 
+/** Chart tooltips otherwise print 158,521. Indian grouping is 1,58,521. */
+const indianTooltipValue = (value: unknown): string => fmt(Number(value) || 0);
+
 const UNIVERSITY_NAME = 'Veer Bahadur Singh Purvanchal University, Jaunpur';
 
 /** A value in an exported sheet: text, or a number that can be totalled. */
@@ -222,7 +251,7 @@ interface SheetDoc {
 
 const TAB_TITLE: Record<TabKey, string> = {
   evaluation: 'Evaluation Status',
-  result: 'Result Status',
+  result: 'Result Analysis',
   college: 'College Wise Students at Exam Centre',
   centres: 'Centres Reporting at Nodal Centre',
   copies: 'Copies Received at Nodal Centre',
@@ -231,7 +260,7 @@ const TAB_TITLE: Record<TabKey, string> = {
 /** File name stem for the Excel download, as the portal names its exports. */
 const TAB_FILE: Record<TabKey, string> = {
   evaluation: 'EvaluationStatus',
-  result: 'ResultStatus',
+  result: 'ResultAnalysis',
   college: 'CollegeWiseStudentsatExamCentre',
   centres: 'CentresReportingatNodalCentre',
   copies: 'CopiesReceivedatNodalCentre',
@@ -309,6 +338,7 @@ const KPI_ICONS: Record<string, IconName> = {
   allotted: 'network',
   checked: 'square-check',
   awardScanned: 'circle-check',
+  stillToCheck: 'clock',
   nodals: 'grid-squares',
   reporting: 'circle-check',
   pending: 'clock',
@@ -418,6 +448,185 @@ export class EvaluationReportComponent implements OnInit {
   protected readonly chartLimits = CHART_LIMITS;
   protected readonly centreTop = signal(15);
   protected readonly centreChartType = signal<ChartType>('bar');
+  protected readonly resultChartType = signal<ChartType>('bar');
+  protected readonly resultTop = signal(10);
+
+  // ---------- Result Analysis: the portal's report, bands per paper and the student aggregate ----------
+
+  protected readonly raCourses = signal<RaCourse[]>([]);
+  protected readonly raCourseId = signal<number | null>(null);
+  protected readonly raSemesters = signal<string[]>([]);
+  protected readonly raSem = signal('');
+  protected readonly ra = signal<RaAnalysis | null>(null);
+  protected readonly raLoading = signal(false);
+  protected readonly raError = signal('');
+  private raSeq = 0;
+
+  /** Opening the Result Status tab loads the course list once. */
+  protected selectTab(key: TabKey): void {
+    this.activeTab.set(key);
+    if (key === 'result' && !this.raCourses().length && !this.raLoading()) this.loadRaCourses();
+  }
+
+  private raUrl(params: Record<string, string>): string {
+    const query = new URLSearchParams(params).toString();
+    return `${environment.apiUrl}/dashboard/result-analysis${query ? `?${query}` : ''}`;
+  }
+
+  private raFail(message: string): void {
+    this.raError.set(message);
+    this.raLoading.set(false);
+  }
+
+  private loadRaCourses(): void {
+    this.raLoading.set(true);
+    this.raError.set('');
+    this.http.get<{ courses: RaCourse[] }>(this.raUrl({})).subscribe({
+      next: (res) => {
+        this.raCourses.set(res.courses);
+        const first = res.courses[0];
+        if (first) this.selectRaCourse(first.courseId);
+        else this.raLoading.set(false);
+      },
+      error: () => this.raFail('Result analysis is not available right now. Please try again.'),
+    });
+  }
+
+  protected selectRaCourse(courseId: number): void {
+    this.raCourseId.set(courseId);
+    this.raSem.set('');
+    this.raSemesters.set([]);
+    this.ra.set(null);
+    this.raLoading.set(true);
+    this.raError.set('');
+    this.http.get<{ semesters: string[] }>(this.raUrl({ courseId: String(courseId) })).subscribe({
+      next: (res) => {
+        this.raSemesters.set(res.semesters);
+        const sem = res.semesters.includes('3') ? '3' : (res.semesters[0] ?? '');
+        if (sem) this.selectRaSem(sem);
+        else this.raLoading.set(false);
+      },
+      error: () => this.raFail('Result analysis is not available right now. Please try again.'),
+    });
+  }
+
+  protected selectRaSem(sem: string): void {
+    this.raSem.set(sem);
+    this.loadRa();
+  }
+
+  /** Search: loads the paper bands and the aggregate for the chosen course and semester. */
+  protected loadRa(): void {
+    const courseId = this.raCourseId();
+    const sem = this.raSem();
+    if (!courseId || !sem) return;
+    const seq = ++this.raSeq;
+    this.raLoading.set(true);
+    this.raError.set('');
+    this.http.get<RaAnalysis>(this.raUrl({ courseId: String(courseId), sem })).subscribe({
+      next: (res) => {
+        if (seq !== this.raSeq) return;
+        this.ra.set(res);
+        this.raLoading.set(false);
+      },
+      error: () => {
+        if (seq === this.raSeq) this.raFail('Result analysis is not available right now. Please try again.');
+      },
+    });
+  }
+
+  /** Pass line for the paper bands: MIN_TH in semester 1 and 3, otherwise 40. */
+  private readonly raPass = computed(() => this.ra()?.papers.find((p) => (p.minTh ?? 0) > 0)?.minTh ?? 40);
+
+  protected readonly raPaperLabels = computed(() => {
+    const p = this.raPass();
+    return ['Absent / UFM', `0 – ${p}`, `${p} – 50`, '50 – 60', '60 – 75', '75 & above'];
+  });
+
+  /** Aggregate bands are percentages of full marks; the pass line is 40% unless MIN_TH applies. */
+  protected readonly raAggLabels = computed(() => {
+    const p = Math.round((this.ra()?.aggregate.minPct ?? 40) * 10) / 10;
+    return ['Absent / UFM', `0 – ${p}%`, `${p} – 50%`, '50 – 60%', '60 – 75%', '75 & above'];
+  });
+
+  protected raSubtitle(): string {
+    const a = this.ra();
+    const course = this.raCourses().find((c) => c.courseId === this.raCourseId());
+    if (!a || !course) return 'Marks bands for each paper, and the student aggregate, for one course and semester.';
+    return `${course.course} · Semester ${a.semNo} · Report as on ${reportStamp(a.loadedAt)}`;
+  }
+
+  protected paperCells(p: RaPaper): number[] {
+    return [p.absent, ...p.bands];
+  }
+
+  /** Students per band for each paper, one line per paper. */
+  protected readonly raPaperChartOptions = computed<EChartsOption>(() => {
+    const papers = this.ra()?.papers ?? [];
+    const labels = this.raPaperLabels();
+    return {
+      tooltip: { trigger: 'axis', confine: true, axisPointer: { type: 'line' } },
+      legend: { type: 'scroll', top: 0, textStyle: { fontSize: 11 } },
+      grid: { left: 8, right: 16, top: 56, bottom: 8, containLabel: true },
+      xAxis: { type: 'category', data: labels, axisLabel: { fontSize: 11, color: '#627486' } },
+      yAxis: {
+        type: 'value',
+        name: 'No. of students',
+        nameTextStyle: { fontSize: 11, color: '#627486' },
+        axisLabel: { fontSize: 11, color: '#627486', formatter: (v: number) => fmt(v) },
+        splitLine: { lineStyle: { color: '#e2eaf0' } },
+      },
+      series: papers.map((p, i) => {
+        const color = CENTRE_PALETTE[i % CENTRE_PALETTE.length];
+        return {
+          name: `${p.code} · ${p.title}`,
+          type: 'line' as const,
+          smooth: false,
+          symbolSize: 6,
+          itemStyle: { color },
+          lineStyle: { color, width: 2 },
+          data: this.paperCells(p),
+        };
+      }),
+    };
+  });
+
+  /** Student count vs total aggregate percentage: students per aggregate band, with their share. */
+  protected readonly raAggChartOptions = computed<EChartsOption>(() => {
+    const agg = this.ra()?.aggregate;
+    const total = agg?.total ?? 0;
+    const values = agg ? [agg.absent, ...agg.bands] : [0, 0, 0, 0, 0, 0];
+    return {
+      tooltip: { trigger: 'axis', confine: true, axisPointer: { type: 'shadow' } },
+      grid: { left: 8, right: 16, top: 28, bottom: 8, containLabel: true },
+      xAxis: { type: 'category', data: this.raAggLabels(), axisLabel: { fontSize: 11, color: '#627486' } },
+      yAxis: {
+        type: 'value',
+        name: 'No. of students',
+        nameTextStyle: { fontSize: 11, color: '#627486' },
+        axisLabel: { fontSize: 11, color: '#627486', formatter: (v: number) => fmt(v) },
+        splitLine: { lineStyle: { color: '#e2eaf0' } },
+      },
+      series: [
+        {
+          name: 'Students',
+          type: 'bar',
+          barMaxWidth: 64,
+          itemStyle: { color: '#2685b7', borderRadius: [4, 4, 0, 0] },
+          label: {
+            show: true,
+            position: 'top',
+            fontSize: 11,
+            formatter: (p: { value: unknown }) => {
+              const v = Number(p.value);
+              return total ? `${fmt(v)} (${((v / total) * 100).toFixed(1)}%)` : fmt(v);
+            },
+          },
+          data: values,
+        },
+      ],
+    };
+  });
   protected readonly copiesTop = signal(10);
 
   protected kpiIcon(key: string): IconName {
@@ -479,7 +688,7 @@ export class EvaluationReportComponent implements OnInit {
       for (const k of METRIC_KEYS) bucket[k] += r[k];
     }
     return {
-      tooltip: { trigger: 'axis', confine: true },
+      tooltip: { trigger: 'axis', confine: true, valueFormatter: indianTooltipValue },
       legend: { top: 0, itemHeight: 10, textStyle: { fontSize: 11 } },
       grid: { left: 64, right: 16, top: 40, bottom: 36 },
       xAxis: { type: 'category', data: dates.map(shortDate), axisLabel: { fontSize: 10, hideOverlap: true } },
@@ -660,32 +869,119 @@ export class EvaluationReportComponent implements OnInit {
     ];
   });
 
-  /** Copies by program: the 10 biggest programs, as in the portal. */
+  /** Programs for the chart and donut: the biggest by copies coded, cut to the number chosen in "Show". */
+  private readonly resultPrograms = computed(() => {
+    const all = this.groupResult(this.resultFiltered(), 'program').sort((a, b) => b.metrics.received - a.metrics.received);
+    const limit = this.resultTop();
+    return { all, top: limit ? all.slice(0, limit) : all };
+  });
+
+  /** Copies by program: the four counts for the chosen programs, as bars or columns. */
   protected readonly resultChartOptions = computed<EChartsOption>(() => {
-    const programs = this.groupResult(this.resultFiltered(), 'program')
-      .sort((a, b) => b.metrics.received - a.metrics.received)
-      .slice(0, 10);
-    const names = programs.map((p) => p.label).reverse();
-    const ordered = [...programs].reverse();
+    const column = this.resultChartType() === 'column';
+    const narrow = this.narrow();
+    const top = this.resultPrograms().top;
+    const ordered = column ? top : top.slice().reverse();
+    const names = ordered.map((p) => p.label);
+    const values = {
+      type: 'value' as const,
+      axisLabel: { fontSize: 11, color: '#627486', formatter: (v: number) => fmt(v) },
+      splitLine: { lineStyle: { color: '#e2eaf0' } },
+    };
+    const series = [
+      { key: 'received', label: 'Copies Coded', color: '#2685b7' },
+      { key: 'flapScanned', label: 'Flap Scanned', color: '#7a4fd6' },
+      { key: 'checked', label: 'Checked', color: '#379f8f' },
+      { key: 'awardScanned', label: 'Award Scanned', color: '#e0a800' },
+    ].map((s) => ({
+      name: s.label,
+      type: 'bar' as const,
+      barMaxWidth: column ? 22 : 14,
+      itemStyle: { color: s.color, borderRadius: column ? [4, 4, 0, 0] : [0, 3, 3, 0] },
+      data: ordered.map((p) => p.metrics[s.key as keyof Metrics]),
+    }));
+    const tooltip = { trigger: 'axis' as const, axisPointer: { type: 'shadow' as const }, confine: true, valueFormatter: indianTooltipValue };
+    const legend = { top: 0, right: 0, itemWidth: 14, itemHeight: 10, textStyle: { fontSize: 12 } };
+    if (column) {
+      return {
+        tooltip,
+        legend,
+        grid: { left: 8, right: 16, top: 40, bottom: 90, containLabel: true },
+        xAxis: { type: 'category', data: names, axisLabel: { fontSize: 10, interval: 0, rotate: 35, width: 130, overflow: 'truncate' } },
+        yAxis: values,
+        series,
+      };
+    }
     return {
-      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, confine: true },
-      legend: { top: 0, itemHeight: 10, textStyle: { fontSize: 11 } },
-      grid: { left: 150, right: 60, top: 40, bottom: 24 },
-      xAxis: { type: 'value', axisLabel: { fontSize: 10, formatter: (v: number) => v.toLocaleString('en-IN') } },
-      yAxis: { type: 'category', data: names, axisLabel: { fontSize: 11 } },
-      series: [
-        { key: 'received', label: 'Copies Coded', color: '#2685b7' },
-        { key: 'flapScanned', label: 'Flap Scanned', color: '#7a4fd6' },
-        { key: 'checked', label: 'Checked', color: '#379f8f' },
-        { key: 'awardScanned', label: 'Award Scanned', color: '#e0a800' },
-      ].map((s) => ({
-        name: s.label,
-        type: 'bar',
-        itemStyle: { color: s.color },
-        data: ordered.map((p) => p.metrics[s.key as keyof Metrics]),
-      })),
+      tooltip,
+      legend,
+      grid: { left: 8, right: 56, top: 40, bottom: 8, containLabel: true },
+      xAxis: values,
+      yAxis: {
+        type: 'category',
+        data: names,
+        axisLabel: { fontSize: 11, width: narrow ? 110 : 240, overflow: 'truncate', ellipsis: '…' },
+      },
+      series,
     };
   });
+
+  /** Chart height: enough room for every bar, or a fixed height for columns. */
+  protected resultChartHeight(): string {
+    if (this.resultChartType() === 'column') return '360px';
+    return `${Math.max(300, this.resultPrograms().top.length * 44 + 60)}px`;
+  }
+
+  protected resultChartNote(): string {
+    const { all, top } = this.resultPrograms();
+    if (top.length === all.length) return `${all.length} program${all.length === 1 ? '' : 's'}, all in the chart`;
+    return `Top ${top.length} of ${all.length} programs. The table below has every program`;
+  }
+
+  /** Donut: copies coded by the chosen programs. The rest are "Others". */
+  protected readonly resultDistribution = computed(() => {
+    const { all, top } = this.resultPrograms();
+    const total = all.reduce((t, p) => t + p.metrics.received, 0);
+    const topSum = top.reduce((t, p) => t + p.metrics.received, 0);
+    const items = top.map((p, i) => ({
+      key: p.key,
+      label: p.label,
+      value: p.metrics.received,
+      color: CENTRE_PALETTE[i % CENTRE_PALETTE.length],
+    }));
+    const others = total - topSum;
+    if (others > 0) {
+      items.push({ key: 'others', label: `Others (${all.length - top.length} programs)`, value: others, color: OTHERS_COLOR });
+    }
+    return {
+      items: items.map((i) => ({ ...i, share: total ? (i.value / total) * 100 : 0 })),
+      topSum,
+      scope: this.resultTop() ? `Top ${top.length}` : 'All programs',
+    };
+  });
+
+  protected readonly resultDistributionOptions = computed<EChartsOption>(() => ({
+    tooltip: {
+      trigger: 'item',
+      confine: true,
+      formatter: (params: unknown) => {
+        const p = params as { name: string; value: number; percent: number };
+        return `<b>${escapeHtml(p.name)}</b><br/>${fmt(p.value)} copies (${p.percent.toFixed(1)}%)`;
+      },
+    },
+    series: [
+      {
+        type: 'pie',
+        radius: ['60%', '84%'],
+        center: ['50%', '50%'],
+        avoidLabelOverlap: false,
+        label: { show: false },
+        labelLine: { show: false },
+        itemStyle: { borderColor: '#fff', borderWidth: 2 },
+        data: this.resultDistribution().items.map((i) => ({ name: i.label, value: i.value, itemStyle: { color: i.color } })),
+      },
+    ],
+  }));
 
   /** Rows of the Result Status table: program-wise or subject list. */
   protected readonly resultRows = computed<TableRow[]>(() => {
@@ -1335,25 +1631,9 @@ export class EvaluationReportComponent implements OnInit {
       }
       case 'result':
         return {
-          header: ['#', 'Program', 'Level', 'Semester', 'Paper code', 'Subject', 'Type', 'Copies coded', 'Flap scanned', 'Checked', 'Award scanned', 'Checked %', 'Award %'],
-          numCols: [7, 8, 9, 10],
-          groups: one(
-            this.resultRows().map((r, i) => [
-              i + 1,
-              r.label,
-              r.sub ?? '',
-              '',
-              '',
-              '',
-              r.typeLabel,
-              r.metrics.received,
-              r.metrics.flapScanned,
-              r.metrics.checked,
-              r.metrics.awardScanned,
-              r.checkedPct ?? '',
-              r.awardPct ?? '',
-            ])
-          ),
+          header: ['Paper code', 'Paper title', ...this.raPaperLabels(), 'Total students'],
+          numCols: [2, 3, 4, 5, 6, 7, 8],
+          groups: one((this.ra()?.papers ?? []).map((p) => [p.code, p.title, ...this.paperCells(p), p.total])),
         };
       case 'college': {
         const rows = this.collegeTable().rows;
@@ -1416,7 +1696,7 @@ export class EvaluationReportComponent implements OnInit {
   private sheetFilters(tab: TabKey): string {
     const parts: string[] = [];
     const campus =
-      tab === 'evaluation' ? this.campusMode() : tab === 'result' ? this.resultCampus() : tab === 'college' ? this.collegeCampus() : tab === 'copies' ? this.copiesCampus() : null;
+      tab === 'evaluation' ? this.campusMode() : tab === 'college' ? this.collegeCampus() : tab === 'copies' ? this.copiesCampus() : null;
     if (campus) parts.push(capitalize(campusCaption(campus)));
     const nodal =
       tab === 'evaluation' ? this.nodal() : tab === 'college' ? this.collegeNodal() : tab === 'centres' ? this.centresNodal() : tab === 'copies' ? this.copiesNodal() : '';
@@ -1427,8 +1707,9 @@ export class EvaluationReportComponent implements OnInit {
     const date = tab === 'evaluation' ? this.examDate() : tab === 'copies' ? this.copiesDate() : '';
     if (date) parts.push(`Exam date ${shortDate(date)}`);
     if (tab === 'result') {
-      if (this.resultProgram()) parts.push(this.resultProgram());
-      if (this.resultSemester()) parts.push(`Semester ${this.resultSemester()}`);
+      const course = this.raCourses().find((c) => c.courseId === this.raCourseId());
+      if (course) parts.push(course.course);
+      if (this.raSem()) parts.push(`Semester ${this.raSem()}`);
     }
     return parts.join(' - ');
   }

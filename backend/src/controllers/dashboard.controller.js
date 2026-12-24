@@ -15,6 +15,7 @@ const remunerationSummaryService = require('../services/remuneration-summary.ser
 const nodalCentreCopyCountService = require('../services/nodal-centre-copy-count.service');
 const examinerSubjectCopyService = require('../services/examiner-subject-copy.service');
 const evaluationReportService = require('../services/evaluation-report.service');
+const resultAnalysisService = require('../services/result-analysis.service');
 const vcSummaryService = require('../services/vc-summary.service');
 const vcExtrasService = require('../services/vc-extras.service');
 const ApiError = require('../utils/ApiError');
@@ -532,8 +533,33 @@ const getEvaluationReport = async (req, res, next) => {
   }
 };
 
+/**
+ * Result Analysis in three steps, chosen by what the query carries:
+ *   no courseId          -> the courses
+ *   courseId only        -> the semesters of that course
+ *   courseId and sem     -> the paper-wise bands and the aggregate
+ */
+const getResultAnalysis = async (req, res, next) => {
+  try {
+    const courseId = req.query.courseId ? Number(req.query.courseId) : null;
+    const semNo = req.query.sem ? String(req.query.sem) : null;
+    if (!courseId) {
+      res.status(200).json({ courses: await resultAnalysisService.listCourses() });
+      return;
+    }
+    if (!semNo) {
+      res.status(200).json({ courseId, semesters: await resultAnalysisService.listSemesters(courseId) });
+      return;
+    }
+    res.status(200).json(await resultAnalysisService.getAnalysis(courseId, semNo));
+  } catch (err) {
+    next(err);
+  }
+};
+
 module.exports = {
   getEvaluationReport,
+  getResultAnalysis,
   getNodalCentreCopyCountFilters,
   getNodalCentreCopyCount,
   getExaminerSubjectCopyFilters,

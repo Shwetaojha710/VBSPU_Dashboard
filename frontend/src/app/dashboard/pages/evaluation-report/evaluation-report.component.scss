@@ -525,6 +525,26 @@
   width: 100%;
 }
 
+// Heading that separates two sections on the same tab.
+.section-head {
+  margin: 24px 0 12px;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.ra-loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
+  .loader__spin {
+    width: 18px;
+    height: 18px;
+    border-width: 2px;
+  }
+}
+
 .chart--tall {
   height: 420px;
 }
