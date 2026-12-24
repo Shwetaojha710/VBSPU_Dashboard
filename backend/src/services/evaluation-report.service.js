@@ -417,7 +417,7 @@ const loadReport = async () => {
   };
 };
 
-const getReport = cached(loadReport, REPORT_TTL_MS);
+const getReport = cached(loadReport, REPORT_TTL_MS, 'evaluation-report');
 const refreshReport = () => getReport.refresh();
 
 module.exports = { getReport, refreshReport };

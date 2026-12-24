@@ -110,3 +110,29 @@ jobs:
             pm2 save
             pm2 describe "${PM2_APP_NAME}" | head -n 40
           EOF
+
+      - name: Raise API proxy timeouts
+        run: |
+          ssh -i ~/.ssh/deploy_key "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}" bash -s << 'EOF'
+            set +e
+            # The live demo vhost was installed with a 60s read timeout. A cold
+            # evaluation-report rebuild can take longer than that.
+            if ! sudo -n true 2>/dev/null; then
+              echo "Skipping nginx timeout update: passwordless sudo is not available."
+              exit 0
+            fi
+            changed=0
+            for f in /etc/nginx/sites-enabled/* /etc/nginx/sites-available/*; do
+              [ -f "$f" ] || continue
+              if grep -qE 'proxy_pass http://127.0.0.1:506[01]/api/' "$f"; then
+                sudo sed -i -E 's/proxy_send_timeout[[:space:]]+[0-9]+s;/proxy_send_timeout 180s;/' "$f"
+                sudo sed -i -E 's/proxy_read_timeout[[:space:]]+[0-9]+s;/proxy_read_timeout 180s;/' "$f"
+                changed=1
+                echo "Updated timeouts in $f"
+              fi
+            done
+            if [ "$changed" = "1" ]; then
+              sudo nginx -t && sudo systemctl reload nginx
+            fi
+            exit 0
+          EOF

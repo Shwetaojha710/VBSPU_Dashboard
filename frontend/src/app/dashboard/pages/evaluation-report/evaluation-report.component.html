@@ -2,7 +2,7 @@
   @if (loading() && !data()) {
     <div class="loader" role="status" aria-live="polite">
       <span class="loader__spin" aria-hidden="true"></span>
-      <p>Loading evaluation report…</p>
+      <p>Loading evaluation report… Live counts can take about a minute.</p>
     </div>
   }
 
@@ -26,7 +26,7 @@
       </p>
     </div>
     <div class="toolbar">
-      <button type="button" class="btn" (click)="exportCsv()" [disabled]="!data()">Excel (CSV)</button>
+      <button type="button" class="btn" (click)="exportCsv()" [disabled]="!data()"><app-icon [name]="'download'" [size]="16"></app-icon>Excel (CSV)</button>
       <button type="button" class="btn" (click)="print()" [disabled]="!data()">Print</button>
       <button type="button" class="btn btn--primary" (click)="load(true)" [disabled]="loading() || updating()">Refresh</button>
     </div>
@@ -94,9 +94,11 @@
         </label>
       </div>
 
+      @if (data()) {
       <div class="kpis">
         @for (k of kpis(); track k.key) {
           <article class="kpi" [attr.data-tone]="k.tone">
+            <span class="kpi__icon" aria-hidden="true"><app-icon [name]="kpiIcon(k.key)" [size]="20"></app-icon></span>
             <span class="kpi__label">{{ k.label }}</span>
             <strong class="kpi__value">{{ k.value | number }}</strong>
             @if (k.pct !== null) {
@@ -108,6 +110,7 @@
           </article>
         }
       </div>
+      }
 
       <article class="card">
         <h2 class="card__title">Copies by exam date</h2>
@@ -317,9 +320,11 @@
         </label>
       </div>
 
+      @if (data()) {
       <div class="kpis">
         @for (k of resultKpis(); track k.key) {
           <article class="kpi" [attr.data-tone]="k.tone">
+            <span class="kpi__icon" aria-hidden="true"><app-icon [name]="kpiIcon(k.key)" [size]="20"></app-icon></span>
             <span class="kpi__label">{{ k.label }}</span>
             <strong class="kpi__value">{{ k.value | number }}</strong>
             @if (k.pct !== null) {
@@ -331,6 +336,7 @@
           </article>
         }
       </div>
+      }
 
       <article class="card">
         <h2 class="card__title">Copies by program</h2>
@@ -459,23 +465,79 @@
         </label>
       </div>
 
+      @if (data()) {
       <div class="kpis">
         @for (k of collegeKpis(); track k.key) {
           <article class="kpi" [attr.data-tone]="k.tone">
+            <span class="kpi__icon" aria-hidden="true"><app-icon [name]="kpiIcon(k.key)" [size]="20"></app-icon></span>
             <span class="kpi__label">{{ k.label }}</span>
             <strong class="kpi__value">{{ k.value | number }}</strong>
             <small class="kpi__note">{{ k.note }}</small>
           </article>
         }
       </div>
+      }
 
-      <article class="card">
-        <h2 class="card__title">Students by exam centre</h2>
-        <p class="card__sub">15 biggest exam centres, all are in the table.</p>
-        @if (data()) {
-          <div class="chart" [style.height]="collegeChartHeight()" [appEchart]="collegeChartOptions()"></div>
-        }
-      </article>
+      <div class="analytics">
+        <article class="card card--accent card--college">
+          <div class="chart-head">
+            <div>
+              <h2 class="card__title">Students by Exam Centre</h2>
+              <p class="card__sub">{{ centreChartNote() }}. Hover on a bar to see the full centre name and count.</p>
+            </div>
+            <div class="chart-tools">
+              <div class="field">
+                <span class="field__label">Chart</span>
+                <div class="seg" role="group" aria-label="Chart type">
+                  <button type="button" [attr.aria-pressed]="centreChartType() === 'bar'" (click)="centreChartType.set('bar')">Bar Chart</button>
+                  <button type="button" [attr.aria-pressed]="centreChartType() === 'column'" (click)="centreChartType.set('column')">Column Chart</button>
+                </div>
+              </div>
+              <label class="field">
+                <span class="field__label">Show</span>
+                <select class="field__control" [ngModel]="centreTop()" (ngModelChange)="centreTop.set($event)">
+                  @for (o of chartLimits; track o.value) {
+                    <option [ngValue]="o.value">{{ o.label }}</option>
+                  }
+                </select>
+              </label>
+            </div>
+          </div>
+          @if (data() && centreChartRows().all.length) {
+            <div class="chart" [style.height]="collegeChartHeight()" [appEchart]="collegeChartOptions()"></div>
+          } @else if (data()) {
+            <p class="empty">No exam centre has students for this report.</p>
+          }
+        </article>
+
+        <article class="card card--accent card--college">
+          <div>
+            <h2 class="card__title">Students Distribution</h2>
+            <p class="card__sub">{{ centreDistribution().scope }} exam centres</p>
+          </div>
+          @if (data() && centreDistribution().items.length) {
+            <div class="donut">
+              <div class="chart donut__chart" [appEchart]="distributionOptions()"></div>
+              <div class="donut__center" aria-hidden="true">
+                <strong>{{ centreDistribution().topSum | number }}</strong>
+                <span>Students</span>
+                <small>({{ centreDistribution().scope }})</small>
+              </div>
+            </div>
+            <ul class="legend">
+              @for (i of centreDistribution().items; track i.key) {
+                <li>
+                  <span class="legend__dot" [style.background]="i.color" aria-hidden="true"></span>
+                  <span class="legend__name" [title]="i.label">{{ i.label }}</span>
+                  <span class="legend__pct">{{ i.share | number: '1.1-1' }}%</span>
+                </li>
+              }
+            </ul>
+          } @else if (data()) {
+            <p class="empty">No students for this report.</p>
+          }
+        </article>
+      </div>
 
       <article class="card">
         <div class="eval-head">
@@ -550,9 +612,11 @@
         </label>
       </div>
 
+      @if (data()) {
       <div class="kpis">
         @for (k of centresKpis(); track k.key) {
           <article class="kpi" [attr.data-tone]="k.tone">
+            <span class="kpi__icon" aria-hidden="true"><app-icon [name]="kpiIcon(k.key)" [size]="20"></app-icon></span>
             <span class="kpi__label">{{ k.label }}</span>
             <strong class="kpi__value">{{ k.value | number }}</strong>
             @if (k.pct !== null) {
@@ -564,6 +628,7 @@
           </article>
         }
       </div>
+      }
 
       <article class="card">
         <div class="eval-head">
@@ -699,9 +764,11 @@
         </label>
       </div>
 
+      @if (data()) {
       <div class="kpis">
         @for (k of copiesKpis(); track k.key) {
           <article class="kpi" [attr.data-tone]="k.tone">
+            <span class="kpi__icon" aria-hidden="true"><app-icon [name]="kpiIcon(k.key)" [size]="20"></app-icon></span>
             <span class="kpi__label">{{ k.label }}</span>
             <strong class="kpi__value">{{ k.value | number }}</strong>
             @if (k.pct !== null) {
@@ -713,12 +780,27 @@
           </article>
         }
       </div>
+      }
 
-      <article class="card">
-        <h2 class="card__title">Copies present and received by nodal centre</h2>
-        <p class="card__sub">{{ copiesChartNote() }}. Present is from exam attendance. Received is coded copies.</p>
-        @if (data()) {
+      <article class="card card--accent card--copies">
+        <div class="chart-head">
+          <div>
+            <h2 class="card__title">Copies present and received by nodal centre</h2>
+            <p class="card__sub">{{ copiesChartNote() }}. Present is from exam attendance. Received is coded copies.</p>
+          </div>
+          <label class="field">
+            <span class="field__label">Show</span>
+            <select class="field__control" [ngModel]="copiesTop()" (ngModelChange)="copiesTop.set($event)">
+              @for (o of chartLimits; track o.value) {
+                <option [ngValue]="o.value">{{ o.label }}</option>
+              }
+            </select>
+          </label>
+        </div>
+        @if (data() && copiesByNodal().mapped.length) {
           <div class="chart chart--copies" [style.height]="copiesChartHeight()" [appEchart]="copiesChartOptions()"></div>
+        } @else if (data()) {
+          <p class="empty">No nodal centre has copies received for this filter.</p>
         }
       </article>
 

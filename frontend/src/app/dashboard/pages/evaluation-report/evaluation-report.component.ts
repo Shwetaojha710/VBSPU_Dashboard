@@ -1,13 +1,16 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal, OnInit, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, HostListener, inject, linkedSignal, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import type { EChartsOption } from 'echarts';
 import { environment } from '../../../../environments/environment';
 import { EchartDirective } from '../../components/echart/echart.directive';
+import { IconComponent } from '../../components/icon/icon.component';
 import { PagerComponent } from '../../components/pager/pager.component';
+import type { IconName } from '../../dashboard.models';
 
+type ChartType = 'bar' | 'column';
 type CampusType = 'campus' | 'college' | 'unmapped';
 type CampusMode = 'separate' | 'together' | 'campus' | 'college';
 type ViewMode = 'date' | 'centre';
@@ -180,6 +183,55 @@ const matchesSearch = (haystack: string, raw: string): boolean => {
 const typeLabel = (type: CampusType): string =>
   type === 'campus' ? 'Campus' : type === 'college' ? 'College' : 'Not mapped';
 
+/** Short chart label: "CODE · Name", cut to `max` characters. The full name is in the tooltip. */
+const chartName = (code: string, name: string, max: number): string => {
+  const label = name ? `${code} · ${name}` : code;
+  return label.length > max ? `${label.slice(0, max - 1)}…` : label;
+};
+
+const fmt = (n: number): string => n.toLocaleString('en-IN');
+
+/** The name from the database often starts with the code ("601 - TILAKDHARI..."). Drop that copy so the code shows once. */
+const bareName = (code: string, name: string): string => {
+  let n = (name ?? '').trim();
+  if (code && n.startsWith(code)) n = n.slice(code.length).replace(/^\s*[-·:]\s*/, '');
+  return n;
+};
+
+const escapeHtml = (s: string): string =>
+  s.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] ?? ch);
+
+/** Icon for each KPI card, by KPI key. */
+const KPI_ICONS: Record<string, IconName> = {
+  students: 'users',
+  colleges: 'graduation-cap',
+  campus: 'landmark',
+  centres: 'map-pin',
+  total: 'map-pin',
+  received: 'clipboard-check',
+  flapScanned: 'file-text',
+  allotted: 'network',
+  checked: 'square-check',
+  awardScanned: 'circle-check',
+  nodals: 'grid-squares',
+  reporting: 'circle-check',
+  pending: 'clock',
+  online: 'messages',
+  present: 'users',
+};
+
+/** Donut slices from the theme's blue / teal tokens. Others is the pale panel colour. */
+const CENTRE_PALETTE = ['#174999', '#2685b7', '#379f8f', '#5078b7', '#28465d', '#0049c7', '#8ea9c4', '#107eff', '#3f5474', '#a8bbc9'];
+const OTHERS_COLOR = '#dce6ee';
+
+/** Choices for how many bars a chart shows. 0 means all. */
+const CHART_LIMITS = [
+  { value: 10, label: 'Top 10' },
+  { value: 15, label: 'Top 15' },
+  { value: 25, label: 'Top 25' },
+  { value: 0, label: 'All' },
+];
+
 /** Portal group titles when Campus / College are shown separately. */
 const groupTitle = (type: CampusType): string =>
   type === 'campus' ? 'Campus' : type === 'college' ? 'Colleges' : 'Student not found';
@@ -215,7 +267,7 @@ const CAMPUS_OPTIONS: { value: CampusMode; label: string }[] = [
 /** Evaluation Report — copy status, results, college students, centre reporting and copies received (read-only). */
 @Component({
   selector: 'app-evaluation-report',
-  imports: [RouterLink, FormsModule, DecimalPipe, DatePipe, EchartDirective, PagerComponent],
+  imports: [RouterLink, FormsModule, DecimalPipe, DatePipe, EchartDirective, PagerComponent, IconComponent],
   templateUrl: './evaluation-report.component.html',
   styleUrl: './evaluation-report.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -265,6 +317,23 @@ export class EvaluationReportComponent implements OnInit {
   protected readonly copiesCampus = signal<CampusMode>('separate');
   protected readonly copiesView = signal<ViewMode>('centre');
   protected readonly copiesSearch = signal('');
+
+  // Chart size controls
+  protected readonly chartLimits = CHART_LIMITS;
+  protected readonly centreTop = signal(15);
+  protected readonly centreChartType = signal<ChartType>('bar');
+  protected readonly copiesTop = signal(10);
+
+  protected kpiIcon(key: string): IconName {
+    return KPI_ICONS[key] ?? 'bar-chart';
+  }
+  /** Phones get short chart labels. */
+  protected readonly narrow = signal(typeof window !== 'undefined' && window.innerWidth < 640);
+
+  @HostListener('window:resize')
+  protected onResize(): void {
+    this.narrow.set(window.innerWidth < 640);
+  }
 
   // ---------- Evaluation Status ----------
 
@@ -610,23 +679,133 @@ export class EvaluationReportComponent implements OnInit {
     ];
   });
 
-  /** Students per exam centre: the 15 biggest, as in the portal. */
-  protected readonly collegeChartOptions = computed<EChartsOption>(() => {
-    const byCentre = new Map<string, number>();
+  /** Students per exam centre, biggest first. The chart shows the top N chosen in the control. */
+  protected readonly centreChartRows = computed(() => {
+    const byCentre = new Map<string, { code: string; name: string; students: number }>();
     for (const c of this.collegeFiltered()) {
       if (!c.examCentreCode) continue;
-      const label = c.examCentre ?? c.examCentreCode;
-      byCentre.set(label, (byCentre.get(label) ?? 0) + c.students);
+      const bucket = byCentre.get(c.examCentreCode) ?? { code: c.examCentreCode, name: bareName(c.examCentreCode, c.examCentre ?? ''), students: 0 };
+      bucket.students += c.students;
+      byCentre.set(c.examCentreCode, bucket);
     }
-    const top = [...byCentre.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15).reverse();
+    const all = [...byCentre.values()].sort((a, b) => b.students - a.students);
+    return { all, total: all.reduce((t, r) => t + r.students, 0) };
+  });
+
+  /** Top centres in the order the chart shows them: biggest first. Column charts read left to right. */
+  private readonly shownCentres = computed(() => {
+    const { all } = this.centreChartRows();
+    const limit = this.centreTop();
+    const top = limit ? all.slice(0, limit) : all;
+    return this.centreChartType() === 'column' ? top : top.slice().reverse();
+  });
+
+  protected readonly collegeChartOptions = computed<EChartsOption>(() => {
+    const { total } = this.centreChartRows();
+    const shown = this.shownCentres();
+    const narrow = this.narrow();
+    const column = this.centreChartType() === 'column';
+    const tooltip = {
+      trigger: 'axis' as const,
+      axisPointer: { type: 'shadow' as const },
+      confine: true,
+      formatter: (params: unknown) => {
+        const p = (Array.isArray(params) ? params[0] : params) as { dataIndex: number };
+        const r = shown[p.dataIndex];
+        const share = total ? ((r.students / total) * 100).toFixed(1) : '0.0';
+        return `<b>${escapeHtml(r.code)} · ${escapeHtml(r.name)}</b><br/>Students: ${fmt(r.students)} (${share}% of all)`;
+      },
+    };
+    const values = {
+      type: 'value' as const,
+      axisLabel: { fontSize: 11, color: '#627486', formatter: (v: number) => fmt(v) },
+      splitLine: { lineStyle: { color: '#e2eaf0' } },
+    };
+    const series = [
+      {
+        name: 'Students',
+        type: 'bar' as const,
+        barMaxWidth: column ? 28 : 20,
+        itemStyle: { color: '#2685b7', borderRadius: column ? [4, 4, 0, 0] : [0, 4, 4, 0] },
+        label: { show: true, position: column ? ('top' as const) : ('right' as const), fontSize: 11, formatter: (p: { value: unknown }) => fmt(Number(p.value)) },
+        data: shown.map((r) => r.students),
+      },
+    ];
+    if (column) {
+      return {
+        tooltip,
+        grid: { left: 8, right: 16, top: 24, bottom: 8, containLabel: true },
+        xAxis: { type: 'category', data: shown.map((r) => r.code), axisLabel: { fontSize: 11, interval: 0 } },
+        yAxis: values,
+        series,
+      };
+    }
     return {
-      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, confine: true },
-      grid: { left: 320, right: 60, top: 12, bottom: 24 },
-      xAxis: { type: 'value', axisLabel: { fontSize: 10, formatter: (v: number) => v.toLocaleString('en-IN') } },
-      yAxis: { type: 'category', data: top.map((t) => t[0]), axisLabel: { fontSize: 10, width: 300, overflow: 'truncate' } },
-      series: [{ name: 'Students', type: 'bar', itemStyle: { color: '#2685b7' }, data: top.map((t) => t[1]) }],
+      tooltip,
+      grid: { left: 8, right: 56, top: 8, bottom: 8, containLabel: true },
+      xAxis: values,
+      yAxis: {
+        type: 'category',
+        data: shown.map((r) => (narrow ? r.code : chartName(r.code, r.name, 34))),
+        axisLabel: { fontSize: 11, width: narrow ? 64 : 230, overflow: 'truncate', ellipsis: '…' },
+      },
+      series,
     };
   });
+
+  /** Donut: top centres as slices, the rest as "Others". The centre total is the top centres together. */
+  protected readonly centreDistribution = computed(() => {
+    const { all, total } = this.centreChartRows();
+    const limit = this.centreTop();
+    const top = limit ? all.slice(0, limit) : all;
+    const topSum = top.reduce((t, r) => t + r.students, 0);
+    const others = total - topSum;
+    const items = top.map((r, i) => ({
+      key: r.code,
+      name: r.name ? `${r.code} · ${r.name}` : r.code,
+      label: r.name ? `${r.code} · ${r.name}` : r.code,
+      students: r.students,
+      color: CENTRE_PALETTE[i % CENTRE_PALETTE.length],
+    }));
+    if (others > 0) {
+      items.push({ key: 'others', name: `Others (${all.length - top.length} centres)`, label: `Others (${all.length - top.length} centres)`, students: others, color: OTHERS_COLOR });
+    }
+    return {
+      items: items.map((i) => ({ ...i, share: total ? (i.students / total) * 100 : 0 })),
+      topSum,
+      scope: limit ? `Top ${top.length}` : 'All centres',
+    };
+  });
+
+  protected readonly distributionOptions = computed<EChartsOption>(() => ({
+    tooltip: {
+      trigger: 'item',
+      confine: true,
+      formatter: (params: unknown) => {
+        const p = params as { name: string; value: number; percent: number };
+        return `<b>${escapeHtml(p.name)}</b><br/>${fmt(p.value)} students (${p.percent.toFixed(1)}%)`;
+      },
+    },
+    series: [
+      {
+        type: 'pie',
+        radius: ['60%', '84%'],
+        center: ['50%', '50%'],
+        avoidLabelOverlap: false,
+        label: { show: false },
+        labelLine: { show: false },
+        itemStyle: { borderColor: '#fff', borderWidth: 2 },
+        data: this.centreDistribution().items.map((i) => ({ name: i.name, value: i.students, itemStyle: { color: i.color } })),
+      },
+    ],
+  }));
+
+  protected centreChartNote(): string {
+    const count = this.centreChartRows().all.length;
+    const limit = this.centreTop();
+    if (!limit || count <= limit) return `${count} exam centre${count === 1 ? '' : 's'}, all in the chart`;
+    return `Top ${limit} of ${count} exam centres. The table below has every centre`;
+  }
 
   protected readonly collegeTable = computed(() => {
     const q = this.collegeSearch().trim().toLowerCase();
@@ -811,49 +990,67 @@ export class EvaluationReportComponent implements OnInit {
     };
   });
 
-  protected readonly copiesChartOptions = computed<EChartsOption>(() => {
-    const byNodal = new Map<string, { name: string; present: number; received: number }>();
+  /** Present and received per nodal centre, biggest first. Centres not in the nodal list are kept out of the chart. */
+  protected readonly copiesByNodal = computed(() => {
+    const byNodal = new Map<string, { code: string; name: string; present: number; received: number }>();
     for (const r of this.copiesFiltered()) {
       const code = r.nodalCentreCode;
-      const name = code ? `${code} ${r.nodalCentre || ''}`.trim() : 'Not in nodal centre list';
-      const bucket = byNodal.get(code) || { name, present: 0, received: 0 };
+      const bucket = byNodal.get(code) ?? { code, name: bareName(code, r.nodalCentre ?? ''), present: 0, received: 0 };
       bucket.present += r.present;
       bucket.received += r.received;
       byNodal.set(code, bucket);
     }
-    const ranked = [...byNodal.entries()].sort((a, b) => b[1].present - a[1].present || b[1].received - a[1].received);
-    const top = ranked.filter(([code]) => code).slice(0, 16);
-    const unmapped = ranked.find(([code]) => !code);
-    const shown = [...(unmapped ? [unmapped] : []), ...top].map(([, row]) => row).reverse();
+    const mapped = [...byNodal.values()]
+      .filter((r) => r.code)
+      .sort((a, b) => b.present - a.present || b.received - a.received);
+    const unmapped = byNodal.get('') ?? null;
+    return { mapped, unmapped: unmapped && (unmapped.present || unmapped.received) ? unmapped : null };
+  });
+
+  protected readonly copiesChartOptions = computed<EChartsOption>(() => {
+    const { mapped } = this.copiesByNodal();
+    const limit = this.copiesTop();
+    const shown = (limit ? mapped.slice(0, limit) : mapped).slice().reverse();
+    const narrow = this.narrow();
     return {
-      tooltip: { trigger: 'axis', confine: true, axisPointer: { type: 'shadow' } },
-      legend: { top: 0, itemHeight: 10, textStyle: { fontSize: 11 } },
-      grid: { left: 8, right: 72, top: 36, bottom: 8, containLabel: true },
+      tooltip: {
+        trigger: 'axis',
+        confine: true,
+        axisPointer: { type: 'shadow' },
+        formatter: (params: unknown) => {
+          const p = (Array.isArray(params) ? params[0] : params) as { dataIndex: number };
+          const r = shown[p.dataIndex];
+          const rate = r.present ? ((r.received / r.present) * 100).toFixed(1) : '0.0';
+          return `<b>${escapeHtml(r.code)} · ${escapeHtml(r.name)}</b><br/>Present: ${fmt(r.present)}<br/>Received: ${fmt(r.received)} (${rate}%)`;
+        },
+      },
+      legend: { top: 0, right: 0, itemWidth: 14, itemHeight: 10, textStyle: { fontSize: 12 } },
+      grid: { left: 8, right: 64, top: 36, bottom: 8, containLabel: true },
       xAxis: {
         type: 'value',
-        axisLabel: { fontSize: 10, formatter: (v: number) => v.toLocaleString('en-IN') },
+        axisLabel: { fontSize: 11, formatter: (v: number) => fmt(v) },
         splitLine: { lineStyle: { color: '#e2eaf0' } },
       },
       yAxis: {
         type: 'category',
-        data: shown.map((r) => r.name),
-        axisLabel: { fontSize: 10, width: 280, overflow: 'truncate' },
+        data: shown.map((r) => (narrow ? r.code : chartName(r.code, r.name, 34))),
+        axisLabel: { fontSize: 11, width: narrow ? 64 : 240, overflow: 'truncate', ellipsis: '…' },
       },
       series: [
         {
           name: 'Present',
           type: 'bar',
-          barMaxWidth: 10,
-          itemStyle: { color: '#a8bbc9' },
-          label: { show: true, position: 'right', fontSize: 10, formatter: (p) => Number(p.value).toLocaleString('en-IN') },
+          barMaxWidth: 12,
+          itemStyle: { color: '#a8bbc9', borderRadius: [0, 3, 3, 0] },
+          label: { show: true, position: 'right', fontSize: 11, formatter: (p) => fmt(Number(p.value)) },
           data: shown.map((r) => r.present),
         },
         {
           name: 'Received',
           type: 'bar',
-          barMaxWidth: 10,
-          itemStyle: { color: '#1f4b7a' },
-          label: { show: true, position: 'right', fontSize: 10, formatter: (p) => Number(p.value).toLocaleString('en-IN') },
+          barMaxWidth: 12,
+          itemStyle: { color: '#1f4b7a', borderRadius: [0, 3, 3, 0] },
+          label: { show: true, position: 'right', fontSize: 11, formatter: (p) => fmt(Number(p.value)) },
           data: shown.map((r) => r.received),
         },
       ],
@@ -861,17 +1058,24 @@ export class EvaluationReportComponent implements OnInit {
   });
 
   protected copiesChartNote(): string {
-    const codes = new Set(this.copiesFiltered().map((r) => r.nodalCentreCode));
-    const mapped = [...codes].filter(Boolean).length;
-    if (mapped > 16) return `16 largest of ${mapped}, all are in the table`;
-    const extra = codes.has('') ? ', plus centres not in the nodal list' : '';
-    return `${mapped} nodal centre${mapped === 1 ? '' : 's'}${extra}`;
+    const { mapped, unmapped } = this.copiesByNodal();
+    const count = mapped.length;
+    const limit = this.copiesTop();
+    const head =
+      !limit || count <= limit
+        ? `${count} nodal centre${count === 1 ? '' : 's'}`
+        : `Top ${limit} of ${count} nodal centres`;
+    const extra = unmapped
+      ? `. Centres not in the nodal list (${fmt(unmapped.present)} present, ${fmt(unmapped.received)} received) are only in the table`
+      : '';
+    return head + extra;
   }
 
   protected copiesChartHeight(): string {
-    const codes = new Set(this.copiesFiltered().map((r) => r.nodalCentreCode));
-    const n = Math.min(16, [...codes].filter(Boolean).length) + (codes.has('') ? 1 : 0);
-    return `${Math.max(320, n * 36 + 48)}px`;
+    const count = this.copiesByNodal().mapped.length;
+    const limit = this.copiesTop();
+    const shown = limit ? Math.min(count, limit) : count;
+    return `${Math.max(260, shown * (this.narrow() ? 46 : 40) + 60)}px`;
   }
 
   protected signed(value: number): string {
@@ -931,14 +1135,23 @@ export class EvaluationReportComponent implements OnInit {
   }
 
   protected load(fresh = false): void {
-    const seq = ++this.loadSeq;
+    this.fetchReport(fresh, ++this.loadSeq, 0);
+  }
+
+  private fetchReport(fresh: boolean, seq: number, attempt: number): void {
     this.error.set('');
     if (!this.data()) this.loading.set(true);
     else this.updating.set(true);
     const url = `${environment.apiUrl}/dashboard/evaluation-report${fresh ? '?fresh=1' : ''}`;
-    this.http.get<ReportResponse>(url).subscribe({
-      next: (report) => {
+    this.http.get<ReportResponse & { building?: boolean }>(url, { observe: 'response' }).subscribe({
+      next: (res) => {
         if (seq !== this.loadSeq) return;
+        const report = res.body;
+        // 202 means the rebuild is still running. A gateway timeout can also cut the first wait.
+        if (res.status === 202 || report?.building || !report?.loadedAt) {
+          this.retryReport(fresh, seq, attempt);
+          return;
+        }
         this.data.set(report);
         this.loading.set(false);
         // Cached counts can be a few minutes behind live checking. Read the databases again.
@@ -948,13 +1161,33 @@ export class EvaluationReportComponent implements OnInit {
         }
         this.updating.set(false);
       },
-      error: () => {
+      error: (err: { status?: number }) => {
         if (seq !== this.loadSeq) return;
-        if (!this.data()) this.error.set('Evaluation report is not available right now. Please try again.');
-        this.loading.set(false);
-        this.updating.set(false);
+        const status = err?.status ?? 0;
+        if (status === 0 || status === 502 || status === 503 || status === 504) {
+          this.retryReport(fresh, seq, attempt);
+          return;
+        }
+        this.failReport();
       },
     });
+  }
+
+  private retryReport(fresh: boolean, seq: number, attempt: number): void {
+    if (attempt >= 48) {
+      this.failReport();
+      return;
+    }
+    setTimeout(() => {
+      if (seq !== this.loadSeq) return;
+      this.fetchReport(fresh, seq, attempt + 1);
+    }, 2500);
+  }
+
+  private failReport(): void {
+    if (!this.data()) this.error.set('Evaluation report is not available right now. Please try again.');
+    this.loading.set(false);
+    this.updating.set(false);
   }
 
   protected campusCaption(mode: CampusMode): string {
@@ -970,11 +1203,10 @@ export class EvaluationReportComponent implements OnInit {
   }
 
   protected collegeChartHeight(): string {
-    return `${Math.max(320, Math.min(this.collegeChartRows(), 15) * 28)}px`;
-  }
-
-  private collegeChartRows(): number {
-    return new Set(this.collegeFiltered().filter((c) => c.examCentreCode).map((c) => c.examCentreCode)).size;
+    if (this.centreChartType() === 'column') return '340px';
+    const count = this.centreChartRows().all.length;
+    const shown = this.centreTop() ? Math.min(count, this.centreTop()) : count;
+    return `${Math.max(260, shown * (this.narrow() ? 26 : 32) + 24)}px`;
   }
 
   protected exportCsv(): void {
