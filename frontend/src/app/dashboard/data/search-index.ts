@@ -160,6 +160,7 @@ function keywordsForNav(label: string, path: string): string[] {
       'copies',
       'paper wise'
     ],
+    'evaluation-report': ['evaluation', 'evaluation report', 'copies', 'coded', 'flap', 'allotted', 'checked', 'award', 'nodal', 'copies received', 'present', 'online copies'],
     'ai-teaching-faculty': ['faculty', 'staff', 'teaching', 'ai'],
     'research-quality': ['research', 'quality', 'naac', 'iqac'],
     'finance-hr-campus': ['finance', 'fee', 'fees', 'hr', 'campus'],

@@ -14,6 +14,7 @@ const topCentreMeetingWiseService = require('../services/top-centre-meeting-wise
 const remunerationSummaryService = require('../services/remuneration-summary.service');
 const nodalCentreCopyCountService = require('../services/nodal-centre-copy-count.service');
 const examinerSubjectCopyService = require('../services/examiner-subject-copy.service');
+const evaluationReportService = require('../services/evaluation-report.service');
 const vcSummaryService = require('../services/vc-summary.service');
 const vcExtrasService = require('../services/vc-extras.service');
 const ApiError = require('../utils/ApiError');
@@ -495,7 +496,44 @@ const getExaminerSubjectCopy = async (req, res, next) => {
   }
 };
 
+/** Stay under the live nginx 60s proxy timeout. The rebuild keeps running after this. */
+const EVALUATION_REPORT_WAIT_MS = 20000;
+
+const waitForEvaluationReport = (pending, ms) =>
+  new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    pending.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+
+const getEvaluationReport = async (req, res, next) => {
+  try {
+    const load = req.query.fresh === '1' ? evaluationReportService.refreshReport : evaluationReportService.getReport;
+    const pending = Promise.resolve().then(load);
+    // A 202 response must not leave the rebuild as an unhandled rejection.
+    pending.catch((err) => console.error('Evaluation report failed:', err.message));
+    const report = await waitForEvaluationReport(pending, EVALUATION_REPORT_WAIT_MS);
+    if (!report) {
+      res.status(202).json({ building: true });
+      return;
+    }
+    res.status(200).json(report);
+  } catch (err) {
+    console.error('Evaluation report failed:', err.message);
+    next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
+  }
+};
+
 module.exports = {
+  getEvaluationReport,
   getNodalCentreCopyCountFilters,
   getNodalCentreCopyCount,
   getExaminerSubjectCopyFilters,

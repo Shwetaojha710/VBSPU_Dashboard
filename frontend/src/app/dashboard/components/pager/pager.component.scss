@@ -1,5 +1,7 @@
 :host {
   display: block;
+  --pager-accent: var(--color-sidebar);
+  --pager-accent-hover: var(--color-sidebar-active);
 }
 
 .pager {
@@ -27,6 +29,11 @@
     color: var(--color-text-primary);
     font: inherit;
     font-size: 14px;
+
+    &:focus {
+      border-color: var(--pager-accent);
+      outline: 2px solid color-mix(in srgb, var(--pager-accent) 28%, #fff);
+    }
   }
 }
 
@@ -50,11 +57,11 @@
   cursor: pointer;
 
   &:hover:not(:disabled) {
-    border-color: var(--color-sidebar-active);
+    border-color: var(--pager-accent-hover);
   }
 
   &:focus-visible {
-    outline: 2px solid var(--color-sidebar-active);
+    outline: 2px solid var(--pager-accent-hover);
     outline-offset: 2px;
   }
 
@@ -66,10 +73,15 @@
 }
 
 .pager__btn--active {
-  border-color: var(--color-sidebar);
-  background: var(--color-sidebar);
+  border-color: var(--pager-accent);
+  background: var(--pager-accent);
   color: var(--color-text-inverse);
   font-weight: 700;
+
+  &:hover:not(:disabled) {
+    border-color: var(--pager-accent);
+    background: var(--pager-accent);
+  }
 }
 
 .pager__gap {

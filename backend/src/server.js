@@ -5,6 +5,7 @@ const { getDetail, DETAIL_KEYS } = require('./services/dashboard-details.service
 const { getExamStatus } = require('./services/exam-status.service');
 const { getEnrollmentByType } = require('./services/enrollment-by-type.service');
 const { getCourseStatus } = require('./services/course-status.service');
+const { getReport: getEvaluationReport } = require('./services/evaluation-report.service');
 
 /**
  * Heavy dashboard SELECTs. Running every detail card on every PM2 restart pegs CPU and
@@ -59,6 +60,13 @@ process.on('uncaughtException', (err) => {
 
 const server = app.listen(config.port, () => {
   console.log(`VBSPU Dashboard API running on http://localhost:${config.port} (${config.env})`);
+  // Evaluation report rebuilds take about a minute. Start that read after listen so a
+  // restart can fill the disk cache before the page is opened. This does not block health checks.
+  setTimeout(() => {
+    getEvaluationReport()
+      .then(() => console.log('Evaluation report cache ready'))
+      .catch((err) => console.error('Evaluation report warm-up failed:', err.message));
+  }, 2000).unref();
   // Delay warm-up so the process is healthy for PM2 / health checks before heavy SQL.
   const delayMs = config.warmupDelayMs;
   if (config.warmupOnStart === 'off') {

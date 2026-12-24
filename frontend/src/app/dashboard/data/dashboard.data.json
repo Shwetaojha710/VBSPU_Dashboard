@@ -129,6 +129,12 @@
           "path": "nodal-centre-copy-count",
           "icon": "grid-squares",
           "dense": true
+        },
+        {
+          "label": "Evaluation Report",
+          "path": "evaluation-report",
+          "icon": "clipboard-list",
+          "dense": true
         }
       ]
     },

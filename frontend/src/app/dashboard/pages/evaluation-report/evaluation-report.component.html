@@ -1,0 +1,907 @@
+<section class="page" aria-label="Evaluation report" [class.page--busy]="loading()">
+  @if (loading() && !data()) {
+    <div class="loader" role="status" aria-live="polite">
+      <span class="loader__spin" aria-hidden="true"></span>
+      <p>Loading evaluation report… Live counts can take about a minute.</p>
+    </div>
+  }
+
+  <a class="page__link" routerLink="/vc-drilldown">← Back to Dashboard</a>
+
+  <header class="page__header">
+    <div>
+      <h1 class="page__title">{{ activeTab() === 'copies' ? 'Copies Received at Nodal Centre' : 'Evaluation Report' }}</h1>
+      <p class="page__sub">
+        @if (activeTab() === 'copies') {
+          Copies each nodal centre should get from its exam centres, and copies received.
+        } @else {
+          How many copies are coded, flap scanned, allotted, checked and award scanned, by exam date and exam centre.
+        }
+        @if (data(); as report) {
+          <span class="page__asof">Data as on {{ report.loadedAt | date: 'dd-MM-yyyy HH:mm' }}</span>
+        }
+        @if (updating()) {
+          <span class="page__asof">Updating live counts…</span>
+        }
+      </p>
+    </div>
+    <div class="toolbar">
+      <button type="button" class="btn" (click)="exportCsv()" [disabled]="!data()"><app-icon [name]="'download'" [size]="16"></app-icon>Excel (CSV)</button>
+      <button type="button" class="btn" (click)="print()" [disabled]="!data()">Print</button>
+      <button type="button" class="btn btn--primary" (click)="load(true)" [disabled]="loading() || updating()">Refresh</button>
+    </div>
+  </header>
+
+  @if (error()) {
+    <p class="page__error" role="alert">{{ error() }}</p>
+  }
+
+  <nav class="tabs" role="tablist" aria-label="Evaluation reports">
+    @for (t of tabs; track t.label; let i = $index) {
+      <button
+        type="button"
+        role="tab"
+        class="tab"
+        [class.tab--active]="t.key === activeTab()"
+        [class.tab--result]="t.key === 'result'"
+        [class.tab--college]="t.key === 'college'"
+        [class.tab--centres]="t.key === 'centres'"
+        [class.tab--copies]="t.key === 'copies'"
+        [attr.aria-selected]="t.key === activeTab()"
+        (click)="activeTab.set(t.key)"
+      >
+        <span class="tab__icon" aria-hidden="true">{{ i + 1 }}</span>
+        <span class="tab__text">{{ t.label }}</span>
+      </button>
+    }
+  </nav>
+
+  @switch (activeTab()) {
+    @case ('evaluation') {
+      <div class="filters">
+        <label class="field">
+          <span class="field__label">Exam date</span>
+          <select class="field__control" [ngModel]="examDate()" (ngModelChange)="examDate.set($event)">
+            <option value="">All dates</option>
+            @for (d of data()?.examDates ?? []; track d) {
+              <option [value]="d">{{ d | date: 'dd-MM-yyyy' }}</option>
+            }
+          </select>
+        </label>
+        <label class="field">
+          <span class="field__label">Nodal centre</span>
+          <select class="field__control" [ngModel]="nodal()" (ngModelChange)="nodal.set($event)">
+            <option value="">All nodal centres</option>
+            @for (n of data()?.nodalCentres ?? []; track n.code) {
+              <option [value]="n.code">{{ n.code }} · {{ n.name }}</option>
+            }
+          </select>
+        </label>
+        <label class="field">
+          <span class="field__label">Campus / college</span>
+          <select class="field__control" [ngModel]="campusMode()" (ngModelChange)="campusMode.set($event)">
+            @for (o of campusOptions; track o.value) {
+              <option [value]="o.value">{{ o.label }}</option>
+            }
+          </select>
+        </label>
+        <label class="field">
+          <span class="field__label">Show</span>
+          <select class="field__control" [ngModel]="view()" (ngModelChange)="view.set($event)">
+            <option value="date">Date wise</option>
+            <option value="centre">Exam centre wise</option>
+          </select>
+        </label>
+      </div>
+
+      @if (data()) {
+      <div class="kpis">
+        @for (k of kpis(); track k.key) {
+          <article class="kpi" [attr.data-tone]="k.tone">
+            <span class="kpi__icon" aria-hidden="true"><app-icon [name]="kpiIcon(k.key)" [size]="20"></app-icon></span>
+            <span class="kpi__label">{{ k.label }}</span>
+            <strong class="kpi__value">{{ k.value | number }}</strong>
+            @if (k.pct !== null) {
+              <div class="kpi__bar" aria-hidden="true"><span [style.width.%]="k.pct"></span></div>
+              <small class="kpi__note">{{ k.pct }}{{ k.note }}</small>
+            } @else {
+              <small class="kpi__note">{{ k.note }}</small>
+            }
+          </article>
+        }
+      </div>
+      }
+
+      <article class="card">
+        <h2 class="card__title">Copies by exam date</h2>
+        <p class="card__sub">Copies without an exam date are not in the chart.</p>
+        @if (data()) {
+          <div class="chart" [appEchart]="chartOptions()"></div>
+        }
+      </article>
+
+      <article class="card">
+        <div class="eval-head">
+          <div>
+            <h2 class="card__title">
+              Evaluation Status
+              <span class="card__sub-inline">({{ evalTableCaption() }})</span>
+            </h2>
+            <p class="card__sub">Click a group name to hide or show its rows. Column names stay visible while you scroll.</p>
+          </div>
+          <label class="eval-search">
+            <span class="sr-only">Search dates or centres</span>
+            <input
+              type="search"
+              [ngModel]="tableSearch()"
+              (ngModelChange)="tableSearch.set($event)"
+              [placeholder]="view() === 'date' ? 'Search exam date' : 'Search exam centre'"
+            />
+          </label>
+        </div>
+        @if (data()) {
+          @if (evalGroups().length) {
+            <div class="table-tools">
+              @if (campusMode() === 'separate') {
+                <div class="group-jumps" role="group" aria-label="Jump to group">
+                  @for (g of evalGroups(); track g.key) {
+                    <button type="button" class="chip" (click)="jumpToGroup(g.key)">
+                      {{ g.title }}
+                      <span>{{ g.rows.length }}</span>
+                    </button>
+                  }
+                </div>
+              }
+              <p class="table-count">{{ evalVisibleCount() | number }} {{ view() === 'date' ? 'dates' : 'centres' }} shown</p>
+            </div>
+            <div class="table-wrap table-wrap--scroll">
+              <table class="table table--eval">
+                <thead>
+                  <tr>
+                    <th scope="col">#</th>
+                    @if (view() === 'date') {
+                      <th scope="col">Exam date</th>
+                    } @else {
+                      <th scope="col">Exam centre</th>
+                      <th scope="col">Nodal centre</th>
+                    }
+                    @if (campusMode() !== 'separate') {
+                      <th scope="col">Type</th>
+                    }
+                    <th scope="col" class="num" title="Copies with a copy code and lot number">Copies coded</th>
+                    <th scope="col" class="num" title="Coded copies whose flap is scanned">Flap scanned</th>
+                    <th scope="col" class="num" title="Lots given to an evaluator">Allotted</th>
+                    <th scope="col" class="num" title="Lots received back from the evaluator">Checked</th>
+                    <th scope="col" class="num" title="Copies whose award sheet is found">Award scanned</th>
+                    <th scope="col" class="num" title="Checked copies as a percent of copies coded">Checked %</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (g of evalGroups(); track g.key) {
+                    @if (g.title) {
+                      <tr class="group-head" [id]="'eval-group-' + g.key">
+                        <td [attr.colspan]="evalColCount()">
+                          <button
+                            type="button"
+                            class="group-toggle"
+                            [attr.aria-expanded]="isGroupOpen(g.key)"
+                            (click)="toggleGroup(g.key)"
+                          >
+                            <span class="group-toggle__mark" aria-hidden="true">{{ isGroupOpen(g.key) ? '▾' : '▸' }}</span>
+                            {{ g.title }}
+                            <span class="group-head__count">{{ g.rows.length }} {{ view() === 'date' ? 'dates' : 'centres' }}</span>
+                          </button>
+                        </td>
+                      </tr>
+                    }
+                    @if (!g.title || isGroupOpen(g.key)) {
+                      @for (r of g.rows; track r.key; let i = $index) {
+                        <tr>
+                          <td>{{ i + 1 }}</td>
+                          <td>{{ r.label }}</td>
+                          @if (view() === 'centre') {
+                            <td>{{ r.sub ?? '—' }}</td>
+                          }
+                          @if (campusMode() !== 'separate') {
+                            <td>{{ r.typeLabel }}</td>
+                          }
+                          <td class="num" [class.num--zero]="r.metrics.received === 0">{{ r.metrics.received | number }}</td>
+                          <td class="num" [class.num--zero]="r.metrics.flapScanned === 0">{{ r.metrics.flapScanned | number }}</td>
+                          <td class="num" [class.num--zero]="r.metrics.allotted === 0">{{ r.metrics.allotted | number }}</td>
+                          <td class="num" [class.num--zero]="r.metrics.checked === 0">{{ r.metrics.checked | number }}</td>
+                          <td class="num" [class.num--zero]="r.metrics.awardScanned === 0">{{ r.metrics.awardScanned | number }}</td>
+                          <td class="pct">
+                            @if (r.checkedPct === null) {
+                              —
+                            } @else {
+                              <span class="pct__inner">
+                                <span class="pct__bar" [attr.data-tone]="checkedBarTone(r.checkedPct)" aria-hidden="true">
+                                  <i [style.width.%]="r.checkedPct"></i>
+                                </span>
+                                <span class="pct__val">{{ r.checkedPct | number: '1.1-1' }}%</span>
+                              </span>
+                            }
+                          </td>
+                        </tr>
+                      }
+                    }
+                    @if (campusMode() === 'separate') {
+                      <tr class="group-total">
+                        <th scope="row" [attr.colspan]="evalLabelSpan()">{{ g.totalLabel }}</th>
+                        <td class="num">{{ g.totals.received | number }}</td>
+                        <td class="num">{{ g.totals.flapScanned | number }}</td>
+                        <td class="num">{{ g.totals.allotted | number }}</td>
+                        <td class="num">{{ g.totals.checked | number }}</td>
+                        <td class="num">{{ g.totals.awardScanned | number }}</td>
+                        <td class="pct">
+                          @if (g.checkedPct === null) {
+                            —
+                          } @else {
+                            <span class="pct__inner">
+                              <span class="pct__bar" [attr.data-tone]="checkedBarTone(g.checkedPct)" aria-hidden="true">
+                                <i [style.width.%]="g.checkedPct"></i>
+                              </span>
+                              <span class="pct__val">{{ g.checkedPct | number: '1.1-1' }}%</span>
+                            </span>
+                          }
+                        </td>
+                      </tr>
+                    }
+                  }
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <th scope="row" [attr.colspan]="evalLabelSpan()">Total</th>
+                    <td class="num">{{ evalTableTotals().received | number }}</td>
+                    <td class="num">{{ evalTableTotals().flapScanned | number }}</td>
+                    <td class="num">{{ evalTableTotals().allotted | number }}</td>
+                    <td class="num">{{ evalTableTotals().checked | number }}</td>
+                    <td class="num">{{ evalTableTotals().awardScanned | number }}</td>
+                    <td class="pct">
+                      @if (evalTableCheckedPct() === null) {
+                        —
+                      } @else {
+                        <span class="pct__inner">
+                          <span class="pct__bar pct__bar--on-dark" [attr.data-tone]="checkedBarTone(evalTableCheckedPct())" aria-hidden="true">
+                            <i [style.width.%]="evalTableCheckedPct()"></i>
+                          </span>
+                          <span class="pct__val">{{ evalTableCheckedPct() | number: '1.1-1' }}%</span>
+                        </span>
+                      }
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+            <p class="table-note">
+              Exam date is the paper date. Copies coded have a copy code and lot number. Flap scanned means the flap is scanned. Allotted means the lot is with an evaluator. Checked means the lot has come back. Award scanned means the award sheet is found. Checked % is checked copies out of copies coded.
+            </p>
+          } @else {
+            <p class="empty">{{ tableSearch() ? 'No dates or centres match this search.' : 'No copies match these filters.' }}</p>
+          }
+        }
+      </article>
+    }
+
+    @case ('result') {
+      <div class="filters">
+        <label class="field">
+          <span class="field__label">Program</span>
+          <select class="field__control" [ngModel]="resultProgram()" (ngModelChange)="resultProgram.set($event)">
+            <option value="">All programs</option>
+            @for (p of programOptions(); track p) {
+              <option [value]="p">{{ p }}</option>
+            }
+          </select>
+        </label>
+        <label class="field">
+          <span class="field__label">Semester</span>
+          <select class="field__control" [ngModel]="resultSemester()" (ngModelChange)="resultSemester.set($event)">
+            <option value="">All semesters</option>
+            @for (s of semesterOptions(); track s) {
+              <option [value]="s">{{ s }}</option>
+            }
+          </select>
+        </label>
+        <label class="field">
+          <span class="field__label">Campus / college</span>
+          <select class="field__control" [ngModel]="resultCampus()" (ngModelChange)="resultCampus.set($event)">
+            @for (o of campusOptions; track o.value) {
+              <option [value]="o.value">{{ o.label }}</option>
+            }
+          </select>
+        </label>
+        <label class="field">
+          <span class="field__label">Show</span>
+          <select class="field__control" [ngModel]="resultView()" (ngModelChange)="resultView.set($event)">
+            <option value="program">Program wise</option>
+            <option value="subject">Subject list</option>
+          </select>
+        </label>
+      </div>
+
+      @if (data()) {
+      <div class="kpis">
+        @for (k of resultKpis(); track k.key) {
+          <article class="kpi" [attr.data-tone]="k.tone">
+            <span class="kpi__icon" aria-hidden="true"><app-icon [name]="kpiIcon(k.key)" [size]="20"></app-icon></span>
+            <span class="kpi__label">{{ k.label }}</span>
+            <strong class="kpi__value">{{ k.value | number }}</strong>
+            @if (k.pct !== null) {
+              <div class="kpi__bar" aria-hidden="true"><span [style.width.%]="k.pct"></span></div>
+              <small class="kpi__note">{{ k.pct }}{{ k.note }}</small>
+            } @else {
+              <small class="kpi__note">{{ k.note }}</small>
+            }
+          </article>
+        }
+      </div>
+      }
+
+      <article class="card">
+        <h2 class="card__title">Copies by program</h2>
+        <p class="card__sub">10 biggest programs, all are in the table.</p>
+        @if (data()) {
+          <div class="chart chart--tall" [appEchart]="resultChartOptions()"></div>
+        }
+      </article>
+
+      <article class="card">
+        <div class="eval-head">
+          <h2 class="card__title">
+            Result Status
+            <span class="card__sub-inline">({{ resultView() === 'program' ? 'program wise' : 'subject list' }}, {{ campusCaption(resultCampus()) }})</span>
+          </h2>
+          <label class="eval-search">
+            <span class="sr-only">Search result list</span>
+            <input
+              type="search"
+              [ngModel]="resultSearch()"
+              (ngModelChange)="resultSearch.set($event)"
+              [placeholder]="resultView() === 'program' ? 'Search program' : 'Search subject or paper'"
+            />
+          </label>
+        </div>
+        @if (data()) {
+          @if (resultVisibleRows().length) {
+            <p class="table-count">{{ resultVisibleRows().length | number }} rows shown</p>
+            <div class="table-wrap table-wrap--scroll">
+              <table class="table table--result">
+                <thead>
+                  <tr>
+                    <th scope="col">#</th>
+                    <th scope="col">{{ resultView() === 'program' ? 'Program' : 'Subject' }}</th>
+                    <th scope="col">{{ resultView() === 'program' ? 'Level' : 'Programme · semester · paper code' }}</th>
+                    <th scope="col">Type</th>
+                    <th scope="col" class="num">Copies coded</th>
+                    <th scope="col" class="num">Flap scanned</th>
+                    <th scope="col" class="num">Checked</th>
+                    <th scope="col" class="num">Award scanned</th>
+                    <th scope="col" class="num">Still to check</th>
+                    <th scope="col" class="num">Checked %</th>
+                    <th scope="col" class="num">Award %</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (r of pagedResultRows(); track r.key; let i = $index) {
+                    <tr>
+                      <td>{{ rowNo(resultPage(), i) }}</td>
+                      <td>{{ r.label }}</td>
+                      <td>{{ r.sub ?? '—' }}</td>
+                      <td>{{ r.typeLabel }}</td>
+                      <td class="num" [class.num--zero]="r.metrics.received === 0">{{ r.metrics.received | number }}</td>
+                      <td class="num" [class.num--zero]="r.metrics.flapScanned === 0">{{ r.metrics.flapScanned | number }}</td>
+                      <td class="num" [class.num--zero]="r.metrics.checked === 0">{{ r.metrics.checked | number }}</td>
+                      <td class="num" [class.num--zero]="r.metrics.awardScanned === 0">{{ r.metrics.awardScanned | number }}</td>
+                      <td class="num" [class.num--zero]="r.metrics.received - r.metrics.checked === 0">{{ (r.metrics.received - r.metrics.checked) | number }}</td>
+                      <td class="num pct">
+                        @if (r.checkedPct === null) {
+                          —
+                        } @else {
+                          <span class="pct__inner">
+                            <span class="pct__bar" [attr.data-tone]="checkedBarTone(r.checkedPct)" aria-hidden="true">
+                              <i [style.width.%]="r.checkedPct"></i>
+                            </span>
+                            <span class="pct__val">{{ r.checkedPct | number: '1.1-1' }}%</span>
+                          </span>
+                        }
+                      </td>
+                      <td class="num pct">
+                        @if (r.awardPct == null) {
+                          —
+                        } @else {
+                          <span class="pct__inner">
+                            <span class="pct__bar" [attr.data-tone]="checkedBarTone(r.awardPct)" aria-hidden="true">
+                              <i [style.width.%]="r.awardPct"></i>
+                            </span>
+                            <span class="pct__val">{{ r.awardPct | number: '1.1-1' }}%</span>
+                          </span>
+                        }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <th scope="row" colspan="4">Total</th>
+                    <td class="num">{{ resultVisibleTotals().received | number }}</td>
+                    <td class="num">{{ resultVisibleTotals().flapScanned | number }}</td>
+                    <td class="num">{{ resultVisibleTotals().checked | number }}</td>
+                    <td class="num">{{ resultVisibleTotals().awardScanned | number }}</td>
+                    <td class="num">{{ (resultVisibleTotals().received - resultVisibleTotals().checked) | number }}</td>
+                    <td class="num">{{ resultVisibleTotals().received ? (resultVisibleTotals().checked / resultVisibleTotals().received * 100 | number: '1.1-1') + '%' : '—' }}</td>
+                    <td class="num">{{ resultVisibleTotals().received ? (resultVisibleTotals().awardScanned / resultVisibleTotals().received * 100 | number: '1.1-1') + '%' : '—' }}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+            <app-pager [total]="resultVisibleRows().length" [(page)]="resultPage" [(pageSize)]="pageSize" />
+            <p class="table-note">Checked % is checked copies out of copies coded. Award % is award-scanned copies out of copies coded.</p>
+          } @else {
+            <p class="empty">{{ resultSearch() ? 'No rows match this search.' : 'No copies match these filters.' }}</p>
+          }
+        }
+      </article>
+    }
+
+    @case ('college') {
+      <div class="filters">
+        <label class="field">
+          <span class="field__label">Nodal centre</span>
+          <select class="field__control" [ngModel]="collegeNodal()" (ngModelChange)="collegeNodal.set($event)">
+            <option value="">All nodal centres</option>
+            @for (n of data()?.nodalCentres ?? []; track n.code) {
+              <option [value]="n.code">{{ n.code }} · {{ n.name }}</option>
+            }
+          </select>
+        </label>
+        <label class="field">
+          <span class="field__label">Campus / college</span>
+          <select class="field__control" [ngModel]="collegeCampus()" (ngModelChange)="collegeCampus.set($event)">
+            @for (o of campusOptions; track o.value) {
+              <option [value]="o.value">{{ o.label }}</option>
+            }
+          </select>
+        </label>
+      </div>
+
+      @if (data()) {
+      <div class="kpis">
+        @for (k of collegeKpis(); track k.key) {
+          <article class="kpi" [attr.data-tone]="k.tone">
+            <span class="kpi__icon" aria-hidden="true"><app-icon [name]="kpiIcon(k.key)" [size]="20"></app-icon></span>
+            <span class="kpi__label">{{ k.label }}</span>
+            <strong class="kpi__value">{{ k.value | number }}</strong>
+            <small class="kpi__note">{{ k.note }}</small>
+          </article>
+        }
+      </div>
+      }
+
+      <div class="analytics">
+        <article class="card card--accent card--college">
+          <div class="chart-head">
+            <div>
+              <h2 class="card__title">Students by Exam Centre</h2>
+              <p class="card__sub">{{ centreChartNote() }}. Hover on a bar to see the full centre name and count.</p>
+            </div>
+            <div class="chart-tools">
+              <div class="field">
+                <span class="field__label">Chart</span>
+                <div class="seg" role="group" aria-label="Chart type">
+                  <button type="button" [attr.aria-pressed]="centreChartType() === 'bar'" (click)="centreChartType.set('bar')">Bar Chart</button>
+                  <button type="button" [attr.aria-pressed]="centreChartType() === 'column'" (click)="centreChartType.set('column')">Column Chart</button>
+                </div>
+              </div>
+              <label class="field">
+                <span class="field__label">Show</span>
+                <select class="field__control" [ngModel]="centreTop()" (ngModelChange)="centreTop.set($event)">
+                  @for (o of chartLimits; track o.value) {
+                    <option [ngValue]="o.value">{{ o.label }}</option>
+                  }
+                </select>
+              </label>
+            </div>
+          </div>
+          @if (data() && centreChartRows().all.length) {
+            <div class="chart" [style.height]="collegeChartHeight()" [appEchart]="collegeChartOptions()"></div>
+          } @else if (data()) {
+            <p class="empty">No exam centre has students for this report.</p>
+          }
+        </article>
+
+        <article class="card card--accent card--college">
+          <div>
+            <h2 class="card__title">Students Distribution</h2>
+            <p class="card__sub">{{ centreDistribution().scope }} exam centres</p>
+          </div>
+          @if (data() && centreDistribution().items.length) {
+            <div class="donut">
+              <div class="chart donut__chart" [appEchart]="distributionOptions()"></div>
+              <div class="donut__center" aria-hidden="true">
+                <strong>{{ centreDistribution().topSum | number }}</strong>
+                <span>Students</span>
+                <small>({{ centreDistribution().scope }})</small>
+              </div>
+            </div>
+            <ul class="legend">
+              @for (i of centreDistribution().items; track i.key) {
+                <li>
+                  <span class="legend__dot" [style.background]="i.color" aria-hidden="true"></span>
+                  <span class="legend__name" [title]="i.label">{{ i.label }}</span>
+                  <span class="legend__pct">{{ i.share | number: '1.1-1' }}%</span>
+                </li>
+              }
+            </ul>
+          } @else if (data()) {
+            <p class="empty">No students for this report.</p>
+          }
+        </article>
+      </div>
+
+      <article class="card">
+        <div class="eval-head">
+          <h2 class="card__title">College Wise Students at Exam Centre</h2>
+          <label class="eval-search">
+            <span class="sr-only">Search colleges</span>
+            <input
+              type="search"
+              [ngModel]="collegeSearch()"
+              (ngModelChange)="collegeSearch.set($event)"
+              placeholder="Search college or exam centre"
+            />
+          </label>
+        </div>
+        @if (collegeTable().rows.length) {
+          <p class="table-count">{{ collegeTable().rows.length | number }} rows shown</p>
+          <div class="table-wrap table-wrap--scroll">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th scope="col">#</th>
+                  <th scope="col">College</th>
+                  <th scope="col">Type</th>
+                  <th scope="col">Exam centre</th>
+                  <th scope="col">Nodal centre</th>
+                  <th scope="col" class="num">Students</th>
+                  <th scope="col" class="num">Male</th>
+                  <th scope="col" class="num">Female</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (c of pagedCollegeRows(); track $index; let i = $index) {
+                  <tr>
+                    <td>{{ rowNo(collegePage(), i) }}</td>
+                    <td>{{ c.collegeCode }} · {{ c.collegeName }}</td>
+                    <td>{{ c.type === 'campus' ? 'Campus' : 'College' }}</td>
+                    <td>{{ c.examCentre ?? 'Exam centre not found' }}</td>
+                    <td>{{ c.nodalCentreCode || '—' }}</td>
+                    <td class="num" [class.num--zero]="c.students === 0">{{ c.students | number }}</td>
+                    <td class="num" [class.num--zero]="c.male === 0">{{ c.male | number }}</td>
+                    <td class="num" [class.num--zero]="c.female === 0">{{ c.female | number }}</td>
+                  </tr>
+                }
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th scope="row" colspan="5">Total</th>
+                  <td class="num">{{ collegeTable().totals.students | number }}</td>
+                  <td class="num">{{ collegeTable().totals.male | number }}</td>
+                  <td class="num">{{ collegeTable().totals.female | number }}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <app-pager [total]="collegeTable().rows.length" [(page)]="collegePage" [(pageSize)]="pageSize" />
+        } @else {
+          <p class="empty">{{ collegeSearch() ? 'No colleges match this search.' : 'No students match these filters.' }}</p>
+        }
+      </article>
+    }
+
+    @case ('centres') {
+      <div class="filters">
+        <label class="field">
+          <span class="field__label">Nodal centre</span>
+          <select class="field__control" [ngModel]="centresNodal()" (ngModelChange)="centresNodal.set($event)">
+            <option value="">All nodal centres</option>
+            @for (n of data()?.nodalCentres ?? []; track n.code) {
+              <option [value]="n.code">{{ n.code }} · {{ n.name }}</option>
+            }
+          </select>
+        </label>
+      </div>
+
+      @if (data()) {
+      <div class="kpis">
+        @for (k of centresKpis(); track k.key) {
+          <article class="kpi" [attr.data-tone]="k.tone">
+            <span class="kpi__icon" aria-hidden="true"><app-icon [name]="kpiIcon(k.key)" [size]="20"></app-icon></span>
+            <span class="kpi__label">{{ k.label }}</span>
+            <strong class="kpi__value">{{ k.value | number }}</strong>
+            @if (k.pct !== null) {
+              <div class="kpi__bar" aria-hidden="true"><span [style.width.%]="k.pct"></span></div>
+              <small class="kpi__note">{{ k.pct }}{{ k.note }}</small>
+            } @else {
+              <small class="kpi__note">{{ k.note }}</small>
+            }
+          </article>
+        }
+      </div>
+      }
+
+      <article class="card">
+        <div class="eval-head">
+          <div>
+            <h2 class="card__title">Exam centres reporting by nodal centre</h2>
+            <p class="card__sub">A centre is reporting once any of its copies is received at the nodal centre.</p>
+          </div>
+          <label class="eval-search">
+            <span class="sr-only">Search nodal centre</span>
+            <input
+              type="search"
+              [ngModel]="centresSearch()"
+              (ngModelChange)="centresSearch.set($event)"
+              placeholder="Search nodal centre"
+            />
+          </label>
+        </div>
+        @if (nodalReportingRows().length) {
+          <p class="table-count">{{ nodalReportingRows().length | number }} nodal centres shown</p>
+          <div class="table-wrap table-wrap--scroll">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th scope="col">Nodal centre</th>
+                  <th scope="col" class="num">Exam centres</th>
+                  <th scope="col" class="num">Reporting</th>
+                  <th scope="col" class="num">Pending</th>
+                  <th scope="col">Progress</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (n of nodalReportingRows(); track n.nodalCentreCode) {
+                  <tr>
+                    <td>{{ n.nodalCentreCode || 'Not in nodal centre list' }}</td>
+                    <td class="num">{{ n.total | number }}</td>
+                    <td class="num" [class.num--zero]="n.reporting === 0">{{ n.reporting | number }}</td>
+                    <td class="num" [class.num--zero]="n.pending === 0">{{ n.pending | number }}</td>
+                    <td>
+                      <div class="progress">
+                        <div class="kpi__bar kpi__bar--wide" aria-hidden="true"><span [style.width.%]="n.progress"></span></div>
+                        <span class="progress__val">{{ n.progress | number: '1.0-1' }}%</span>
+                      </div>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <p class="empty">No nodal centres match this search.</p>
+        }
+      </article>
+
+      <article class="card">
+        <div class="eval-head">
+          <div>
+            <h2 class="card__title">Pending exam centres ({{ pendingCentres().length | number }})</h2>
+            <p class="card__sub">Exam centres with no copy received yet.</p>
+          </div>
+          <label class="eval-search">
+            <span class="sr-only">Search pending exam centre</span>
+            <input
+              type="search"
+              [ngModel]="pendingSearch()"
+              (ngModelChange)="pendingSearch.set($event)"
+              placeholder="Search exam centre"
+            />
+          </label>
+        </div>
+        @if (pendingCentres().length) {
+          <p class="table-count">{{ pendingCentres().length | number }} centres shown</p>
+          <div class="table-wrap table-wrap--scroll">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th scope="col">#</th>
+                  <th scope="col">Exam centre</th>
+                  <th scope="col">Nodal centre</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (c of pagedPendingCentres(); track $index; let i = $index) {
+                  <tr>
+                    <td>{{ rowNo(pendingPage(), i) }}</td>
+                    <td>{{ c.examCentreCode }} · {{ c.examCentre }}</td>
+                    <td>{{ c.nodalCentreCode || 'Not in nodal centre list' }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <app-pager [total]="pendingCentres().length" [(page)]="pendingPage" [(pageSize)]="pageSize" />
+        } @else {
+          <p class="empty">{{ pendingSearch() ? 'No pending centres match this search.' : 'Every exam centre has reported.' }}</p>
+        }
+      </article>
+    }
+
+    @case ('copies') {
+      <div class="filters">
+        <label class="field">
+          <span class="field__label">Exam date</span>
+          <select class="field__control" [ngModel]="copiesDate()" (ngModelChange)="copiesDate.set($event)">
+            <option value="">All dates</option>
+            @for (d of data()?.examDates ?? []; track d) {
+              <option [value]="d">{{ d | date: 'dd-MM-yyyy' }}</option>
+            }
+          </select>
+        </label>
+        <label class="field">
+          <span class="field__label">Nodal centre</span>
+          <select class="field__control" [ngModel]="copiesNodal()" (ngModelChange)="copiesNodal.set($event)">
+            <option value="">All nodal centres</option>
+            @for (n of data()?.nodalCentres ?? []; track n.code) {
+              <option [value]="n.code">{{ n.code }} · {{ n.name }}</option>
+            }
+          </select>
+        </label>
+        <label class="field">
+          <span class="field__label">Campus / college</span>
+          <select class="field__control" [ngModel]="copiesCampus()" (ngModelChange)="copiesCampus.set($event)">
+            @for (o of campusOptions; track o.value) {
+              <option [value]="o.value">{{ o.label }}</option>
+            }
+          </select>
+        </label>
+        <label class="field">
+          <span class="field__label">Show</span>
+          <select class="field__control" [ngModel]="copiesView()" (ngModelChange)="copiesView.set($event)">
+            <option value="centre">Exam centre wise</option>
+            <option value="date">Date wise</option>
+          </select>
+        </label>
+      </div>
+
+      @if (data()) {
+      <div class="kpis">
+        @for (k of copiesKpis(); track k.key) {
+          <article class="kpi" [attr.data-tone]="k.tone">
+            <span class="kpi__icon" aria-hidden="true"><app-icon [name]="kpiIcon(k.key)" [size]="20"></app-icon></span>
+            <span class="kpi__label">{{ k.label }}</span>
+            <strong class="kpi__value">{{ k.value | number }}</strong>
+            @if (k.pct !== null) {
+              <div class="kpi__bar" aria-hidden="true"><span [style.width.%]="k.pct > 100 ? 100 : k.pct"></span></div>
+              <small class="kpi__note">{{ k.pct }}{{ k.note }}</small>
+            } @else {
+              <small class="kpi__note">{{ k.note }}</small>
+            }
+          </article>
+        }
+      </div>
+      }
+
+      <article class="card card--accent card--copies">
+        <div class="chart-head">
+          <div>
+            <h2 class="card__title">Copies present and received by nodal centre</h2>
+            <p class="card__sub">{{ copiesChartNote() }}. Present is from exam attendance. Received is coded copies.</p>
+          </div>
+          <label class="field">
+            <span class="field__label">Show</span>
+            <select class="field__control" [ngModel]="copiesTop()" (ngModelChange)="copiesTop.set($event)">
+              @for (o of chartLimits; track o.value) {
+                <option [ngValue]="o.value">{{ o.label }}</option>
+              }
+            </select>
+          </label>
+        </div>
+        @if (data() && copiesByNodal().mapped.length) {
+          <div class="chart chart--copies" [style.height]="copiesChartHeight()" [appEchart]="copiesChartOptions()"></div>
+        } @else if (data()) {
+          <p class="empty">No nodal centre has copies received for this filter.</p>
+        }
+      </article>
+
+      <article class="card">
+        <div class="eval-head">
+          <div>
+            <h2 class="card__title">Copies Received at Nodal Centre</h2>
+            <p class="card__sub">
+              {{ copiesView() === 'date' ? 'One row per exam date and exam centre.' : 'All exam dates added together, one row per exam centre.' }}
+              Campus and colleges stay separate while that filter is on.
+            </p>
+          </div>
+          <label class="eval-search">
+            <span class="sr-only">Search nodal centre or exam centre</span>
+            <input
+              type="search"
+              [ngModel]="copiesSearch()"
+              (ngModelChange)="copiesSearch.set($event)"
+              placeholder="Search nodal centre or exam centre"
+            />
+          </label>
+        </div>
+        @if (copiesTableRows().length) {
+          <p class="table-count">{{ copiesTableRows().length | number }} rows shown</p>
+          <div class="table-wrap table-wrap--scroll">
+            <table class="table table--copies">
+              <thead>
+                <tr>
+                  <th scope="col">#</th>
+                  @if (copiesView() === 'date') {
+                    <th scope="col">Exam date</th>
+                  }
+                  <th scope="col">Nodal code</th>
+                  <th scope="col">Nodal centre</th>
+                  <th scope="col">Centre code</th>
+                  <th scope="col">Exam centre</th>
+                  @if (copiesShowType()) {
+                    <th scope="col">Type</th>
+                  }
+                  <th scope="col" class="num" title="Students with an exam form for a scheduled paper">Online copies</th>
+                  <th scope="col" class="num" title="Exam-form students marked present">Present</th>
+                  <th scope="col" class="num" title="Coded copies received for this centre">Received</th>
+                  <th scope="col" class="num" title="Present students minus received copies">Present − received</th>
+                  <th scope="col" class="num" title="Received copies as a percent of present students">Received %</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (r of pagedCopiesRows(); track r.key; let i = $index) {
+                  <tr>
+                    <td>{{ rowNo(copiesPage(), i) }}</td>
+                    @if (copiesView() === 'date') {
+                      <td>{{ r.examDate ? (r.examDate | date: 'dd-MM-yyyy') : 'No exam date' }}</td>
+                    }
+                    <td>{{ r.nodalCentreCode || '—' }}</td>
+                    <td>{{ r.nodalCentre || 'Not in nodal centre list' }}</td>
+                    <td>{{ r.examCentreCode || '—' }}</td>
+                    <td>{{ r.examCentre || '—' }}</td>
+                    @if (copiesShowType()) {
+                      <td>{{ r.type === 'campus' ? 'Campus' : r.type === 'college' ? 'College' : 'Not mapped' }}</td>
+                    }
+                    <td class="num" [class.num--zero]="r.online === 0">{{ r.online | number }}</td>
+                    <td class="num" [class.num--zero]="r.present === 0">{{ r.present | number }}</td>
+                    <td class="num" [class.num--zero]="r.received === 0">{{ r.received | number }}</td>
+                    <td class="num" [class.gap--short]="r.gap > 0" [class.gap--extra]="r.gap < 0">{{ signed(r.gap) }}</td>
+                    <td class="num pct">
+                      <span class="pct__inner">
+                        <span class="pct__bar" [attr.data-tone]="r.receivedPct >= 70 ? 'high' : r.receivedPct > 0 && r.receivedPct < 10 ? 'low' : 'mid'" aria-hidden="true">
+                          <i [style.width.%]="r.receivedPct > 100 ? 100 : r.receivedPct"></i>
+                        </span>
+                        <span class="pct__val">{{ r.receivedPct | number: '1.1-1' }}%</span>
+                      </span>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th scope="row" [attr.colspan]="copiesView() === 'date' ? (copiesShowType() ? 7 : 6) : (copiesShowType() ? 6 : 5)">Total</th>
+                  <td class="num">{{ copiesTableTotals().online | number }}</td>
+                  <td class="num">{{ copiesTableTotals().present | number }}</td>
+                  <td class="num">{{ copiesTableTotals().received | number }}</td>
+                  <td class="num">{{ signed(copiesTableTotals().gap) }}</td>
+                  <td class="num">{{ copiesTableTotals().receivedPct | number: '1.1-1' }}%</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <app-pager [total]="copiesTableRows().length" [(page)]="copiesPage" [(pageSize)]="pageSize" />
+          <p class="table-note">
+            Online copies are exam forms for scheduled papers. Present is students marked present in exam attendance.
+            Received is coded copies for that centre. Present − received is present students minus copies received.
+            Received % is received divided by present, and is 0 when nobody is marked present. The total row follows the search.
+          </p>
+        } @else {
+          <p class="empty">{{ copiesSearch() ? 'No centres match this search.' : 'No copies match these filters.' }}</p>
+        }
+      </article>
+    }
+  }
+
+  @if (data(); as report) {
+    <p class="source">Source: {{ report.loadedAt | date: 'dd-MM-yyyy HH:mm' }} · read-only from the university databases · session {{ report.sessionId }}</p>
+  }
+</section>
