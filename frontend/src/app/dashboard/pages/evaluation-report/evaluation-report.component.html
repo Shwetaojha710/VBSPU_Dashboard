@@ -26,7 +26,7 @@
       </p>
     </div>
     <div class="toolbar">
-      <button type="button" class="btn" (click)="exportCsv()" [disabled]="!data()"><app-icon [name]="'download'" [size]="16"></app-icon>Excel (CSV)</button>
+      <button type="button" class="btn" (click)="exportExcel()" [disabled]="!data()"><app-icon [name]="'download'" [size]="16"></app-icon>Excel</button>
       <button type="button" class="btn" (click)="print()" [disabled]="!data()">Print</button>
       <button type="button" class="btn btn--primary" (click)="load(true)" [disabled]="loading() || updating()">Refresh</button>
     </div>

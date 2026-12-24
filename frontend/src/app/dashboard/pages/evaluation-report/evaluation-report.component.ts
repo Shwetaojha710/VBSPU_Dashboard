@@ -56,6 +56,13 @@ interface CollegeRow {
   female: number;
 }
 
+/** One block of a sheet: a titled group, or the whole list. The label, when set, gets a subtotal line. */
+interface SheetGroup {
+  title: string | null;
+  label: string | null;
+  rows: Cell[][];
+}
+
 interface NodalReporting {
   nodalCentreCode: string;
   total: number;
@@ -190,6 +197,95 @@ const chartName = (code: string, name: string, max: number): string => {
 };
 
 const fmt = (n: number): string => n.toLocaleString('en-IN');
+
+const UNIVERSITY_NAME = 'Veer Bahadur Singh Purvanchal University, Jaunpur';
+
+/** A value in an exported sheet: text, or a number that can be totalled. */
+type Cell = string | number;
+
+/** One line of a sheet: a group title, a data row, a subtotal, or the Total. */
+interface SheetLine {
+  kind: 'group' | 'row' | 'sub' | 'total';
+  cells: Cell[];
+}
+
+/** Everything the Excel file and the print sheet need for the active tab. */
+interface SheetDoc {
+  title: string;
+  filters: string;
+  asOf: string;
+  header: Cell[];
+  span: number;
+  numCols: number[];
+  lines: SheetLine[];
+}
+
+const TAB_TITLE: Record<TabKey, string> = {
+  evaluation: 'Evaluation Status',
+  result: 'Result Status',
+  college: 'College Wise Students at Exam Centre',
+  centres: 'Centres Reporting at Nodal Centre',
+  copies: 'Copies Received at Nodal Centre',
+};
+
+/** File name stem for the Excel download, as the portal names its exports. */
+const TAB_FILE: Record<TabKey, string> = {
+  evaluation: 'EvaluationStatus',
+  result: 'ResultStatus',
+  college: 'CollegeWiseStudentsatExamCentre',
+  centres: 'CentresReportingatNodalCentre',
+  copies: 'CopiesReceivedatNodalCentre',
+};
+
+const capitalize = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** Columns that hold the label: everything before the first number column. */
+const spanOf = (header: Cell[], numCols: number[]): number =>
+  numCols.length ? Math.min(...numCols) : header.length;
+
+/** Group titles, data rows, subtotals and the Total line, in the portal's order. */
+const buildLines = (header: Cell[], groups: SheetGroup[], numCols: number[]): SheetLine[] => {
+  const span = spanOf(header, numCols);
+  const sums = (rows: Cell[][]): Cell[] =>
+    header.slice(span).map((_, k) => {
+      const j = span + k;
+      if (!numCols.includes(j)) return '';
+      return rows.reduce<number>((t, r) => t + (typeof r[j] === 'number' ? (r[j] as number) : 0), 0);
+    });
+  const lines: SheetLine[] = [];
+  for (const g of groups) {
+    if (g.title) lines.push({ kind: 'group', cells: [g.title] });
+    for (const r of g.rows) lines.push({ kind: 'row', cells: r });
+    if (g.label) lines.push({ kind: 'sub', cells: [g.label, ...sums(g.rows)] });
+  }
+  lines.push({ kind: 'total', cells: ['Total', ...sums(groups.flatMap((g) => g.rows))] });
+  return lines;
+};
+
+/** Print styles for the sheet. Only the sheet is shown while printing. */
+const PRINT_CSS = `
+@page { size: A4 landscape; margin: 10mm; }
+#er-print-host { display: none; }
+@media print {
+  body > *:not(#er-print-host) { display: none !important; }
+  #er-print-host { display: block !important; color: #000; font-family: Arial, Helvetica, sans-serif; }
+  #er-print-host table { width: 100%; border-collapse: collapse; font-size: 10px; }
+  #er-print-host .sheet-title { margin-bottom: 8px; }
+  #er-print-host .sheet-title td { border: 0; padding: 0 0 4px; }
+  #er-print-host .sheet td, #er-print-host .sheet th { border: 1px solid #666; padding: 3px 5px; text-align: left; vertical-align: top; }
+  #er-print-host .sheet th { background: #eaf3fa; }
+  #er-print-host .sheet .num { text-align: right; }
+  #er-print-host thead { display: table-header-group; }
+  #er-print-host tr { page-break-inside: avoid; }
+}`;
+
+/** "dd-MM-yyyy hh:mm AM/PM", as the portal prints it. */
+const reportStamp = (iso: string): string => {
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, '0');
+  const h = d.getHours();
+  return `${p(d.getDate())}-${p(d.getMonth() + 1)}-${d.getFullYear()} ${p(h % 12 || 12)}:${p(d.getMinutes())} ${h < 12 ? 'AM' : 'PM'}`;
+};
 
 /** The name from the database often starts with the code ("601 - TILAKDHARI..."). Drop that copy so the code shows once. */
 const bareName = (code: string, name: string): string => {
@@ -1209,62 +1305,222 @@ export class EvaluationReportComponent implements OnInit {
     return `${Math.max(260, shown * (this.narrow() ? 26 : 32) + 24)}px`;
   }
 
-  protected exportCsv(): void {
-    const tab = this.activeTab();
-    let header: string[];
-    let body: (string | number)[][];
-    if (tab === 'result') {
-      header = ['#', 'Program', 'Level', 'Semester', 'Paper code', 'Subject', 'Type', 'Copies coded', 'Flap scanned', 'Checked', 'Award scanned', 'Checked %', 'Award %'];
-      body = this.resultRows().map((r, i) => [i + 1, r.label, r.sub ?? '', '', '', '', r.typeLabel, r.metrics.received, r.metrics.flapScanned, r.metrics.checked, r.metrics.awardScanned, r.checkedPct ?? '', r.awardPct ?? '']);
-    } else if (tab === 'college') {
-      header = ['#', 'College code', 'College', 'Type', 'Exam centre', 'Nodal centre', 'Students', 'Male', 'Female'];
-      body = this.collegeTable().rows.map((c, i) => [i + 1, c.collegeCode, c.collegeName, typeLabel(c.type), c.examCentre ?? c.examCentreCode, c.nodalCentreCode, c.students, c.male, c.female]);
-    } else if (tab === 'centres') {
-      header = ['Nodal centre', 'Exam centres', 'Reporting', 'Pending', 'Progress %'];
-      body = this.nodalReportingRows().map((n) => [n.nodalCentreCode || 'Not in nodal centre list', n.total, n.reporting, n.pending, n.progress]);
-    } else if (tab === 'copies') {
-      header = ['#', 'Exam date', 'Nodal code', 'Nodal centre', 'Centre code', 'Exam centre', 'Type', 'Online copies', 'Present', 'Received', 'Present − received', 'Received %'];
-      body = this.copiesTableRows().map((r, i) => [
-        i + 1,
-        r.examDate ? shortDate(r.examDate) : '',
-        r.nodalCentreCode,
-        r.nodalCentre ?? '',
-        r.examCentreCode,
-        r.examCentre ?? '',
-        typeLabel(r.type),
-        r.online,
-        r.present,
-        r.received,
-        r.gap,
-        r.receivedPct,
-      ]);
-    } else {
-      header = ['#', 'Exam date', 'Nodal centre', 'Exam centre', 'Type', 'Copies coded', 'Flap scanned', 'Allotted', 'Checked', 'Award scanned', 'Checked %'];
-      body = this.tableRows().map((r, i) => [
-        i + 1,
-        this.view() === 'date' ? r.label : '',
-        this.view() === 'centre' ? (r.sub ?? '') : '',
-        this.view() === 'centre' ? r.label : '',
-        r.typeLabel,
-        r.metrics.received,
-        r.metrics.flapScanned,
-        r.metrics.allotted,
-        r.metrics.checked,
-        r.metrics.awardScanned,
-        r.checkedPct ?? '',
-      ]);
+  // ---------- Excel and print: one layout for every tab, as the portal exports it ----------
+
+  /** Columns, groups and number columns for the active tab. Same data as the on-screen table. */
+  private tabSpec(tab: TabKey): { header: Cell[]; numCols: number[]; groups: SheetGroup[] } {
+    const one = (rows: Cell[][]): SheetGroup[] => [{ title: null, label: null, rows }];
+    switch (tab) {
+      case 'evaluation': {
+        const byDate = this.view() === 'date';
+        return {
+          header: ['#', 'Exam date', 'Nodal centre', 'Exam centre', 'Type', 'Copies coded', 'Flap scanned', 'Allotted', 'Checked', 'Award scanned', 'Checked %'],
+          numCols: [5, 6, 7, 8, 9],
+          groups: one(
+            this.tableRows().map((r, i) => [
+              i + 1,
+              byDate ? r.label : '',
+              byDate ? '' : (r.sub ?? ''),
+              byDate ? '' : r.label,
+              r.typeLabel,
+              r.metrics.received,
+              r.metrics.flapScanned,
+              r.metrics.allotted,
+              r.metrics.checked,
+              r.metrics.awardScanned,
+              r.checkedPct ?? '',
+            ])
+          ),
+        };
+      }
+      case 'result':
+        return {
+          header: ['#', 'Program', 'Level', 'Semester', 'Paper code', 'Subject', 'Type', 'Copies coded', 'Flap scanned', 'Checked', 'Award scanned', 'Checked %', 'Award %'],
+          numCols: [7, 8, 9, 10],
+          groups: one(
+            this.resultRows().map((r, i) => [
+              i + 1,
+              r.label,
+              r.sub ?? '',
+              '',
+              '',
+              '',
+              r.typeLabel,
+              r.metrics.received,
+              r.metrics.flapScanned,
+              r.metrics.checked,
+              r.metrics.awardScanned,
+              r.checkedPct ?? '',
+              r.awardPct ?? '',
+            ])
+          ),
+        };
+      case 'college': {
+        const rows = this.collegeTable().rows;
+        const line = (c: CollegeRow, i: number): Cell[] => [
+          i + 1,
+          c.collegeCode,
+          c.collegeName,
+          c.examCentreCode || '-',
+          c.examCentreCode ? (c.examCentre ?? '') : 'Exam centre not found',
+          c.nodalCentreCode || '-',
+          c.students,
+          c.male,
+          c.female,
+        ];
+        // Campus and colleges as two blocks, as the portal shows them, when they are separate.
+        const groups: SheetGroup[] =
+          this.collegeCampus() === 'separate'
+            ? [
+                { title: 'Campus', label: 'Total Campus', rows: rows.filter((c) => c.type === 'campus').map(line) },
+                { title: 'Colleges', label: 'Total Colleges', rows: rows.filter((c) => c.type !== 'campus').map(line) },
+              ].filter((g) => g.rows.length > 0)
+            : one(rows.map(line));
+        return {
+          header: ['#', 'College Code', 'College Name', 'Centre Code', 'Exam Centre', 'Nodal Centre', 'Students', 'Male', 'Female'],
+          numCols: [6, 7, 8],
+          groups,
+        };
+      }
+      case 'centres':
+        return {
+          header: ['Nodal centre', 'Exam centres', 'Reporting', 'Pending', 'Progress %'],
+          numCols: [1, 2, 3],
+          groups: one(this.nodalReportingRows().map((n) => [n.nodalCentreCode || 'Not in nodal centre list', n.total, n.reporting, n.pending, n.progress])),
+        };
+      case 'copies':
+        return {
+          header: ['#', 'Exam date', 'Nodal code', 'Nodal centre', 'Centre code', 'Exam centre', 'Type', 'Online copies', 'Present', 'Received', 'Present − received', 'Received %'],
+          numCols: [7, 8, 9, 10],
+          groups: one(
+            this.copiesTableRows().map((r, i) => [
+              i + 1,
+              r.examDate ? shortDate(r.examDate) : '',
+              r.nodalCentreCode,
+              r.nodalCentre ?? '',
+              r.examCentreCode,
+              r.examCentre ?? '',
+              typeLabel(r.type),
+              r.online,
+              r.present,
+              r.received,
+              r.gap,
+              r.receivedPct,
+            ])
+          ),
+        };
     }
-    const lines = [header, ...body].map((cells) => cells.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','));
-    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  }
+
+  /** Filters in force for the active tab, written the way the portal writes them under the title. */
+  private sheetFilters(tab: TabKey): string {
+    const parts: string[] = [];
+    const campus =
+      tab === 'evaluation' ? this.campusMode() : tab === 'result' ? this.resultCampus() : tab === 'college' ? this.collegeCampus() : tab === 'copies' ? this.copiesCampus() : null;
+    if (campus) parts.push(capitalize(campusCaption(campus)));
+    const nodal =
+      tab === 'evaluation' ? this.nodal() : tab === 'college' ? this.collegeNodal() : tab === 'centres' ? this.centresNodal() : tab === 'copies' ? this.copiesNodal() : '';
+    if (nodal) {
+      const name = this.data()?.nodalCentres.find((n) => n.code === nodal)?.name;
+      parts.push(`Nodal centre ${nodal}${name ? ` · ${name}` : ''}`);
+    }
+    const date = tab === 'evaluation' ? this.examDate() : tab === 'copies' ? this.copiesDate() : '';
+    if (date) parts.push(`Exam date ${shortDate(date)}`);
+    if (tab === 'result') {
+      if (this.resultProgram()) parts.push(this.resultProgram());
+      if (this.resultSemester()) parts.push(`Semester ${this.resultSemester()}`);
+    }
+    return parts.join(' - ');
+  }
+
+  private buildSheet(): SheetDoc {
+    const tab = this.activeTab();
+    const spec = this.tabSpec(tab);
+    const report = this.data();
+    return {
+      title: TAB_TITLE[tab],
+      filters: this.sheetFilters(tab),
+      asOf: report ? reportStamp(report.loadedAt) : '',
+      header: spec.header,
+      span: spanOf(spec.header, spec.numCols),
+      numCols: spec.numCols,
+      lines: buildLines(spec.header, spec.groups, spec.numCols),
+    };
+  }
+
+  /** University name, then the report title with its filters and the "Report as on" time. */
+  private sheetTitleHtml(doc: SheetDoc): string {
+    const n = doc.header.length;
+    const filters = doc.filters ? ` - ${escapeHtml(doc.filters)}` : '';
+    return (
+      `<table class="sheet-title">` +
+      `<tr><td colspan="${n}" align="center" style="font-size:16px;font-weight:bold">${escapeHtml(UNIVERSITY_NAME)}</td></tr>` +
+      `<tr><td colspan="${n}" style="font-size:12px"><b>${escapeHtml(doc.title)}</b>${filters} - Report as on ${escapeHtml(doc.asOf)}</td></tr>` +
+      `</table>`
+    );
+  }
+
+  /** The data table: header, group rows, subtotals and the Total. Used by both the Excel file and the print. */
+  private sheetTableHtml(doc: SheetDoc): string {
+    const isNum = (j: number) => doc.numCols.includes(j);
+    const cell = (v: Cell, j: number, tag = 'td', extra = '') => {
+      const num = isNum(j);
+      const cls = num ? 'num' : 'txt';
+      const align = num ? ' align="right"' : '';
+      return `<${tag} class="${cls}"${align}${extra}>${escapeHtml(String(v))}</${tag}>`;
+    };
+    const head = doc.header.map((h, j) => cell(h, j, 'th')).join('');
+    const body = doc.lines
+      .map((line) => {
+        if (line.kind === 'group') {
+          return `<tr style="font-weight:bold;background:#eaf3fa"><td colspan="${doc.header.length}">${escapeHtml(String(line.cells[0]))}</td></tr>`;
+        }
+        if (line.kind === 'row') {
+          return `<tr>${line.cells.map((v, j) => cell(v, j)).join('')}</tr>`;
+        }
+        const style = line.kind === 'total' ? 'font-weight:bold;background:#eaf3fa' : 'font-weight:bold;background:#f4f9fc';
+        const label = `<td colspan="${doc.span}">${escapeHtml(String(line.cells[0]))}</td>`;
+        const values = line.cells.slice(1).map((v, k) => cell(v, doc.span + k)).join('');
+        return `<tr style="${style}">${label}${values}</tr>`;
+      })
+      .join('');
+    return `<table class="sheet" border="1"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+  }
+
+  /** Excel file: the portal's layout as an HTML table that Excel opens as .xls. */
+  protected exportExcel(): void {
+    const doc = this.buildSheet();
+    const html =
+      '<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8">' +
+      '<style>.txt{mso-number-format:"\\@";}</style></head><body>' +
+      this.sheetTitleHtml(doc) +
+      this.sheetTableHtml(doc) +
+      '</body></html>';
+    const blob = new Blob(['\uFEFF' + html], { type: 'application/vnd.ms-excel;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `evaluation-report-${tab}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `${TAB_FILE[this.activeTab()]}_${new Date().toISOString().slice(0, 10).replace(/-/g, '')}.xls`;
     a.click();
     URL.revokeObjectURL(url);
   }
 
+  /** Print / PDF: the same sheet, shown alone in a hidden host element while the print dialog is open. */
   protected print(): void {
+    const doc = this.buildSheet();
+    const host = document.createElement('div');
+    host.id = 'er-print-host';
+    host.innerHTML = this.sheetTitleHtml(doc) + this.sheetTableHtml(doc);
+    const style = document.createElement('style');
+    style.textContent = PRINT_CSS;
+    document.head.appendChild(style);
+    document.body.appendChild(host);
+    const cleanup = () => {
+      style.remove();
+      host.remove();
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
     window.print();
   }
 }
