@@ -1,0 +1,89 @@
+<section class="vc-section rs">
+  <header class="section__head">
+    <div>
+      <h2 class="section__title">Result status</h2>
+      <p class="section__sub">Pass and fail for each semester of a course. Pass means at or above the pass line.</p>
+    </div>
+    <label class="rs__field">
+      <span class="rs__label">Course</span>
+      <select [ngModel]="courseId()" (ngModelChange)="courseId.set($event)">
+        @for (c of courses(); track c.courseId) {
+          <option [ngValue]="c.courseId">{{ c.course }}{{ c.type ? ' (' + c.type + ')' : '' }}</option>
+        }
+      </select>
+    </label>
+  </header>
+
+  @if (summary()) {
+    @if (rows().length) {
+      <div class="rs__stats">
+        <article class="rs__stat">
+          <span class="rs__stat-label">Total students</span>
+          <strong class="rs__stat-value">{{ totals().total | number }}</strong>
+        </article>
+        <article class="rs__stat rs__stat--pass">
+          <span class="rs__stat-label">Pass</span>
+          <strong class="rs__stat-value">{{ totals().pass | number }}</strong>
+          <small class="rs__stat-note">{{ passPctText(totals().passPct) }} of students</small>
+        </article>
+        <article class="rs__stat rs__stat--fail">
+          <span class="rs__stat-label">Fail</span>
+          <strong class="rs__stat-value">{{ totals().fail | number }}</strong>
+          <small class="rs__stat-note">below the pass line</small>
+        </article>
+        <article class="rs__stat">
+          <span class="rs__stat-label">Absent / UFM</span>
+          <strong class="rs__stat-value">{{ totals().absent | number }}</strong>
+          <small class="rs__stat-note">{{ totals().pending | number }} with no marks yet</small>
+        </article>
+      </div>
+      <div class="rs__table-wrap">
+        <table class="rs__table">
+          <thead>
+            <tr>
+              <th>Semester</th>
+              <th class="num">Total students</th>
+              <th class="num">Pass</th>
+              <th class="num">Fail</th>
+              <th class="num">Absent / UFM</th>
+              <th class="num">No marks yet</th>
+              <th class="num">Pass %</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of rows(); track r.semNo) {
+              <tr>
+                <td>Semester {{ r.semNo }}</td>
+                <td class="num">{{ r.total | number }}</td>
+                <td class="num rs__pass">{{ r.pass | number }}</td>
+                <td class="num rs__fail">{{ r.fail | number }}</td>
+                <td class="num">{{ r.absent | number }}</td>
+                <td class="num">{{ r.pending | number }}</td>
+                <td class="num">
+                  <span class="rs__bar-cell">
+                    <span class="rs__bar"><i [style.width.%]="r.passPct ?? 0"></i></span>
+                    {{ passPctText(r.passPct) }}
+                  </span>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <p class="rs__empty">No marks have been entered for {{ courseLabel() }} yet.</p>
+    }
+  } @else {
+    <div class="rs__building">
+      <p class="rs__empty">
+        <span class="rs__spin" aria-hidden="true"></span>
+        Building the pass and fail table: {{ progress().done }} of {{ progress().total }} course and semester combinations.
+        The first load can take a long time. Later loads use a saved copy.
+      </p>
+    </div>
+  }
+
+  @if (error()) {
+    <p class="rs__error" role="alert">{{ error() }}</p>
+  }
+</section>

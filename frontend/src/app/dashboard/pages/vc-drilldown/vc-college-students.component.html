@@ -1,0 +1,84 @@
+<section class="vc-section rs">
+  <header class="section__head">
+    <div>
+      <h2 class="section__title">College wise students at exam centre</h2>
+      <p class="section__sub">
+        Students of every college, grouped by the exam centre they sit in.
+        @if (report(); as r) {
+          Data as on {{ r.loadedAt | date: 'dd-MM-yyyy hh:mm a' }}.
+        }
+      </p>
+    </div>
+  </header>
+
+  @if (report()) {
+    <div class="rs__stats">
+      <article class="rs__stat">
+        <span class="rs__stat-label">Students</span>
+        <strong class="rs__stat-value">{{ stats().students | number }}</strong>
+        <small class="rs__stat-note">{{ stats().withoutCentre | number }} without exam centre</small>
+      </article>
+      <article class="rs__stat">
+        <span class="rs__stat-label">Colleges</span>
+        <strong class="rs__stat-value">{{ stats().colleges | number }}</strong>
+        <small class="rs__stat-note">affiliated colleges</small>
+      </article>
+      <article class="rs__stat">
+        <span class="rs__stat-label">Campus</span>
+        <strong class="rs__stat-value">{{ stats().campusStudents | number }}</strong>
+        <small class="rs__stat-note">campus students</small>
+      </article>
+      <article class="rs__stat">
+        <span class="rs__stat-label">Exam centres</span>
+        <strong class="rs__stat-value">{{ stats().centres | number }}</strong>
+        <small class="rs__stat-note">with students</small>
+      </article>
+    </div>
+
+    <div class="rs__field" style="margin: 4px 0 10px">
+      <span class="rs__label">Search exam centre or nodal centre</span>
+      <input
+        type="search"
+        placeholder="Type a name or code"
+        [ngModel]="search()"
+        (ngModelChange)="search.set($event)"
+        style="padding: 8px 10px; border: 1px solid #c3d6e2; border-radius: 6px; font: inherit; font-size: 13px"
+      />
+    </div>
+
+    @if (filteredCentres().length) {
+      <div class="rs__table-wrap">
+        <table class="rs__table">
+          <thead>
+            <tr>
+              <th class="num">#</th><th>Exam centre</th>
+              <th>Nodal centre</th>
+              <th class="num">Colleges</th>
+              <th class="num">Students</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (c of pagedCentres(); track c.code; let i = $index) {
+              <tr>
+                <td class="num">{{ page() * pageSize() + i + 1 }}</td><td>{{ c.code }} · {{ c.name }}</td>
+                <td>{{ c.nodal || '—' }}</td>
+                <td class="num">{{ c.colleges | number }}</td>
+                <td class="num">{{ c.students | number }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <app-pager [total]="filteredCentres().length" [(page)]="page" [(pageSize)]="pageSize" />
+      <p class="rs__empty">{{ filteredCentres().length | number }} exam centres, biggest first.</p>
+    } @else {
+      <p class="rs__empty">No exam centre matches this search.</p>
+    }
+  } @else if (loading()) {
+    <p class="rs__empty"><span class="rs__spin" aria-hidden="true"></span>Loading the college report. The first load can take a few minutes.</p>
+  }
+
+  @if (error()) {
+    <p class="rs__error" role="alert">{{ error() }}</p>
+  }
+</section>

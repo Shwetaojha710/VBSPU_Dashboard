@@ -10,6 +10,8 @@ import { DashboardStore } from '../../data/dashboard-store.service';
 import { VcNodalComponent } from './vc-nodal.component';
 import { VcCollegesComponent } from './vc-colleges.component';
 import { VcRemunerationComponent } from './vc-remuneration.component';
+import { VcResultStatusComponent } from './vc-result-status.component';
+import { VcCollegeStudentsComponent } from './vc-college-students.component';
 import {
   displayDate,
   pickExamDate,
@@ -88,14 +90,16 @@ const COLORS = {
 
 const TOP_BARS = 15;
 
-type VcTab = 'evaluation' | 'remuneration' | 'nodal' | 'centres' | 'colleges';
+type VcTab = 'evaluation' | 'remuneration' | 'nodal' | 'centres' | 'colleges' | 'result' | 'college';
 
 const TABS: { id: VcTab; label: string; hint: string; icon: string }[] = [
   { id: 'evaluation', label: 'Attendance & Copy Verification', hint: 'pipeline · course · subject · lots', icon: 'E' },
   { id: 'remuneration', label: 'Examiner Remuneration', hint: 'payments · approval · subject-wise', icon: '₹' },
   { id: 'nodal', label: 'Nodal Centre Copy Count', hint: 'copies per nodal / exam centre', icon: 'N' },
   { id: 'centres', label: 'Major Examination Centres', hint: 'top 10 centres · meeting wise', icon: 'M' },
-  { id: 'colleges', label: 'Colleges', hint: 'govt · semi-govt · private', icon: 'C' }
+  { id: 'colleges', label: 'Colleges', hint: 'govt · semi-govt · private', icon: 'C' },
+  { id: 'result', label: 'Result Status', hint: 'pass and fail · course wise', icon: 'R' },
+  { id: 'college', label: 'College Wise Students', hint: 'students at exam centres', icon: 'S' }
 ];
 
 /** VC drill-down: university KPIs → evaluation by course → subject → lots, plus attendance. */
@@ -109,7 +113,9 @@ const TABS: { id: VcTab; label: string; hint: string; icon: string }[] = [
     VcRemunerationComponent,
     VcNodalComponent,
     VcCentresComponent,
-    VcCollegesComponent
+    VcCollegesComponent,
+    VcResultStatusComponent,
+    VcCollegeStudentsComponent
   ],
   templateUrl: './vc-drilldown.component.html',
   styleUrl: './vc-drilldown.component.scss',
@@ -170,7 +176,7 @@ export class VcDrilldownComponent implements OnInit {
         value: this.resultCourses(),
         hint: 'courses · pass and fail',
         tone: 'violet',
-        link: '/evaluation-report?tab=result'
+        tab: 'result'
       },
       { label: 'Copies coded', value: coded, hint: 'barcode lots', tone: 'blue', link: '/copy-scan-status' },
       {
@@ -192,7 +198,7 @@ export class VcDrilldownComponent implements OnInit {
         value: null,
         hint: 'students at exam centre',
         tone: 'amber',
-        link: '/evaluation-report?tab=college'
+        tab: 'college'
       },
       {
         label: 'Major exam centres',

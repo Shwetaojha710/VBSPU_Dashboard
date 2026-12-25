@@ -247,4 +247,10 @@
   @if (year() && tab() === 'colleges') {
     <app-vc-colleges [year]="year()" />
   }
+  @if (tab() === 'result') {
+    <app-vc-result-status />
+  }
+  @if (tab() === 'college') {
+    <app-vc-college-students />
+  }
 </section>
