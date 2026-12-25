@@ -8,6 +8,7 @@ import { environment } from '../../../../environments/environment';
 import { EchartDirective } from '../../components/echart/echart.directive';
 import { IconComponent } from '../../components/icon/icon.component';
 import { PagerComponent } from '../../components/pager/pager.component';
+import { printResultDocument, resultPrintHtml } from '../../components/result-print';
 import type { IconName } from '../../dashboard.models';
 
 type ChartType = 'bar' | 'column';
@@ -708,7 +709,7 @@ export class EvaluationReportComponent implements OnInit {
   protected readonly raStudentQuery = signal('');
 
   protected readonly raCollegeTotals = computed(() => {
-    const rows = this.raColleges() ?? [];
+    const rows = this.raCollegeFiltered();
     const sum = (f: (r: RaCollege) => number) => rows.reduce((t, r) => t + f(r), 0);
     return {
       students: sum((r) => r.students),
@@ -719,9 +720,15 @@ export class EvaluationReportComponent implements OnInit {
   });
 
   /** The college table is paged, 25 rows at a time by default, like the other tables of the report. */
-  protected readonly raCollegePage = linkedSignal({ source: () => this.raColleges(), computation: () => 0 });
+  protected readonly raCollegeSearch = signal('');
+  /** College rows matching the search box (college code or name). */
+  protected readonly raCollegeFiltered = computed(() => {
+    const q = this.raCollegeSearch().trim();
+    return (this.raColleges() ?? []).filter((c) => !q || matchesSearch(`${c.collegeCode ?? ''} ${c.collegeName}`, q));
+  });
+  protected readonly raCollegePage = linkedSignal({ source: () => this.raCollegeFiltered(), computation: () => 0 });
   protected readonly raCollegePageRows = computed(() => {
-    const rows = this.raColleges() ?? [];
+    const rows = this.raCollegeFiltered();
     const size = this.pageSize();
     const start = this.raCollegePage() * size;
     return rows.slice(start, start + size);
@@ -2126,7 +2133,37 @@ export class EvaluationReportComponent implements OnInit {
    * Print / PDF: the content of the open tab as it is on screen (cards, charts, graphs and tables), with the
    * title block. Charts are copied as images, since a copied canvas is blank. Buttons, filters and tabs are left out.
    */
+  /** The Result Analysis laid out like the portal's PDF: paper table and chart, aggregate, college wise result. */
+  private async resultPrint(): Promise<void> {
+    const echarts = await import('echarts');
+    const a = this.ra();
+    if (!a) return;
+    const chartUrl = (selector: string): string => {
+      const el = this.host.nativeElement.querySelector<HTMLElement>(selector);
+      const inst = el ? echarts.getInstanceByDom(el) : undefined;
+      return inst ? inst.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#ffffff' }) : '';
+    };
+    printResultDocument(
+      resultPrintHtml({
+        courseLabel: this.raCourseLabel(),
+        semNo: a.semNo,
+        loadedAt: a.loadedAt,
+        papers: a.papers.map((p) => ({ code: p.code, title: p.title, absent: p.absent, bands: p.bands, total: p.total })),
+        paperLabels: this.raPaperLabels(),
+        aggregate: { absent: a.aggregate.absent, bands: a.aggregate.bands, total: a.aggregate.total },
+        aggLabels: this.raAggLabels(),
+        colleges: this.raCollegeFiltered(),
+        paperChartUrl: chartUrl('.chart--tall'),
+        aggChartUrl: chartUrl('.chart:not(.chart--tall)'),
+      }),
+    );
+  }
+
   protected async print(): Promise<void> {
+    if (this.activeTab() === 'result' && this.ra()) {
+      await this.resultPrint();
+      return;
+    }
     const doc = this.buildSheet();
     const echarts = await import('echarts');
     const restore = this.showAllRowsForPrint();
