@@ -295,3 +295,77 @@
 .rs__field--search {
   min-width: 220px;
 }
+
+// Same link and list look as the global stylesheet, so the counts show as links on every screen
+// College wise result: counts that open the roll-number list
+.ra-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #2685b7;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.ra-total td {
+  background: #f3f8fb;
+}
+
+.ra-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 30, 50, 0.45);
+}
+
+.ra-modal__panel {
+  display: flex;
+  flex-direction: column;
+  width: min(1100px, 96vw);
+  max-height: 90vh;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+  overflow: hidden;
+}
+
+.ra-modal__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 18px;
+  background: #174999;
+  color: #fff;
+
+  small {
+    display: block;
+    margin-top: 2px;
+    opacity: 0.85;
+  }
+}
+
+.ra-modal__close {
+  border: 0;
+  background: none;
+  color: #fff;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ra-modal__tools {
+  padding: 10px 18px;
+  border-bottom: 1px solid #e2eaf0;
+}
+
+.ra-modal__body {
+  overflow: auto;
+  flex: 1;
+}
