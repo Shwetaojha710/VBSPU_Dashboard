@@ -12,7 +12,6 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
 import type { EChartsOption } from 'echarts';
 import { environment } from '../../../../environments/environment';
 import { EchartDirective } from '../../components/echart/echart.directive';
@@ -114,7 +113,7 @@ const matches = (haystack: string, q: string): boolean => haystack.toLowerCase()
 /** VC dashboard panel: the Result Analysis of the Evaluation Report, with its college table, print and Excel. */
 @Component({
   selector: 'app-vc-result-status',
-  imports: [DecimalPipe, FormsModule, RouterLink, EchartDirective, PagerComponent],
+  imports: [DecimalPipe, FormsModule, EchartDirective, PagerComponent],
   templateUrl: './vc-result-status.component.html',
   styleUrls: ['./vc-section.scss', './vc-result-status.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
