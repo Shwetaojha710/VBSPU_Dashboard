@@ -107,7 +107,13 @@ export class VcResultStatusComponent implements OnInit {
           this.summary.set(body.rows);
           this.building.set(false);
         },
-        error: () => {
+        error: (err: { status?: number }) => {
+          // The server may be restarting; try again shortly instead of failing.
+          const status = err?.status ?? 0;
+          if (status === 0 || status === 502 || status === 503 || status === 504) {
+            if (!this.closed) setTimeout(() => this.loadSummary(), 5000);
+            return;
+          }
           this.building.set(false);
           this.error.set('Pass and fail table is not available right now. Please try again.');
         },
