@@ -664,7 +664,13 @@ export class EvaluationReportComponent implements OnInit {
           this.raSummary.set(body.rows);
           this.raSummaryBuilding.set(false);
         },
-        error: () => {
+        error: (err: { status?: number }) => {
+          // The server may be restarting; try again shortly instead of failing.
+          const status = err?.status ?? 0;
+          if (status === 0 || status === 502 || status === 503 || status === 504) {
+            setTimeout(() => this.loadRaSummary(), 5000);
+            return;
+          }
           this.raSummaryBuilding.set(false);
           this.raSummaryError.set('Course-wise table is not available right now. Please try again.');
         },
