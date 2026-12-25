@@ -21,12 +21,26 @@
           }
         </select>
       </label>
-      <label class="rs__field rs__field--search"><span class="rs__label">College</span><input type="search" class="rs__search" placeholder="Code or name" aria-label="Search college" [ngModel]="raCollegeSearch()" (ngModelChange)="raCollegeSearch.set($event)" /></label>
+      <div class="rs__field rs__field--search college-field"><span class="rs__label">College</span><input type="search" class="rs__search" placeholder="Code or name" aria-label="Search college" autocomplete="off" [ngModel]="raCollegeSearch()" (ngModelChange)="onCollegeTyped($event)" (focus)="raCollegeSuggestOpen.set(true)" (blur)="raCollegeSuggestOpen.set(false)" (keydown.escape)="raCollegeSuggestOpen.set(false)" (keydown.enter)="onCollegeEnter($event)" />
+        @if (raCollegeSuggestOpen() && raCollegeSuggestions().length) {
+          <ul class="college-suggest" aria-label="Matching colleges">
+            @for (c of raCollegeSuggestions(); track $index) {
+              <li>
+                <button type="button" class="college-suggest__item" (mousedown)="pickCollege($event, c)">
+                  <span class="college-suggest__code">{{ c.collegeCode ?? '-' }}</span>
+                  <span class="college-suggest__name">{{ c.collegeName }}</span>
+                </button>
+              </li>
+            }
+          </ul>
+        }
+      </div>
       <button type="button" class="ra__search" (click)="loadRa(true)" [disabled]="raLoading() || !semNo()">Search</button>
     </div>
     <div class="rs__actions">
       <button type="button" class="ra__btn" (click)="exportExcel()" [disabled]="!ra()">Excel</button>
       <button type="button" class="ra__btn" (click)="print()" [disabled]="!ra()">Print</button>
+      <button type="button" class="ra__btn" (click)="downloadPdf()" [disabled]="!ra()">PDF</button>
       <a class="rs__link" routerLink="/evaluation-report" [queryParams]="{ tab: 'result' }">Full report →</a>
     </div>
   </header>
