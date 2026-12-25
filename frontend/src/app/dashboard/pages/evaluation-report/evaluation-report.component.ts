@@ -8,7 +8,7 @@ import { environment } from '../../../../environments/environment';
 import { EchartDirective } from '../../components/echart/echart.directive';
 import { IconComponent } from '../../components/icon/icon.component';
 import { PagerComponent } from '../../components/pager/pager.component';
-import { printResultDocument, resultPrintHtml } from '../../components/result-print';
+import { printResultDocument, renderChartForPrint, resultPrintHtml, type RenderSize } from '../../components/result-print';
 import type { IconName } from '../../dashboard.models';
 
 type ChartType = 'bar' | 'column';
@@ -2138,22 +2138,27 @@ export class EvaluationReportComponent implements OnInit {
     const echarts = await import('echarts');
     const a = this.ra();
     if (!a) return;
-    const chartUrl = (selector: string): string => {
+    const chartUrl = (selector: string, size?: RenderSize): string => {
       const el = this.host.nativeElement.querySelector<HTMLElement>(selector);
       const inst = el ? echarts.getInstanceByDom(el) : undefined;
-      return inst ? inst.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#ffffff' }) : '';
+      return inst ? renderChartForPrint(echarts, inst, size) : '';
     };
     printResultDocument(
       resultPrintHtml({
         courseLabel: this.raCourseLabel(),
         semNo: a.semNo,
         loadedAt: a.loadedAt,
-        papers: a.papers.map((p) => ({ code: p.code, title: p.title, absent: p.absent, bands: p.bands, total: p.total })),
+        papers: a.papers.map((p, i) => ({ code: p.code, title: p.title, absent: p.absent, bands: p.bands, total: p.total, color: PAPER_PALETTE[i % PAPER_PALETTE.length] })),
         paperLabels: this.raPaperLabels(),
         aggregate: { absent: a.aggregate.absent, bands: a.aggregate.bands, total: a.aggregate.total },
         aggLabels: this.raAggLabels(),
         colleges: this.raCollegeFiltered(),
-        paperChartUrl: chartUrl('.chart--tall'),
+        passFail: {
+          label: `${this.raCourseLabel()} · ${this.raSem() ? `Semester ${this.raSem()}` : 'all semesters'}`,
+          totals: this.raSummaryTotals(),
+          rows: this.raSummaryForCourse(),
+        },
+        paperChartUrl: chartUrl('.chart--tall', { width: 620, height: 460, legend: false }),
         aggChartUrl: chartUrl('.chart:not(.chart--tall)'),
       }),
     );
