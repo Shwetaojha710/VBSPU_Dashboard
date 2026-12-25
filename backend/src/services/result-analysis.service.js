@@ -112,95 +112,112 @@ const aggregateOf = (courseId, semNo) =>
   });
 
 /**
- * College-wise result for one course and semester. Each student is counted once with the same rules as
- * the aggregate: pass = at or above the pass line, fail = below it, absent = marks entered but no number.
- * Results come from PU_2027; the college of each roll number comes from the main database.
+ * College-wise result, exactly as the portal's College Wise Result (procedure action 6). A student passes when every
+ * paper with marks is at or above the pass line; the college comes from Student_Data by roll number. The row with no
+ * college code holds students who are not in Student_Data.
  */
+/** College names by college number, from the COLLEGE table (its codes are zero-padded, e.g. "0029"). */
+const collegeNames = () =>
+  remember('college-names', async () => {
+    const pool = await getPool2();
+    const result = await pool.request().query('SELECT COLLEGE_CODE, COLLEGE_NAME FROM COLLEGE WITH (NOLOCK)');
+    const names = new Map();
+    for (const r of result.recordset) {
+      const key = TRY_NUMBER(r.COLLEGE_CODE);
+      if (key && r.COLLEGE_NAME) names.set(key, String(r.COLLEGE_NAME).trim());
+    }
+    return names;
+  });
+
+const TRY_NUMBER = (code) => {
+  const n = Number(String(code ?? '').trim());
+  return Number.isInteger(n) && n > 0 ? String(n) : null;
+};
+
 const collegeWise = (courseId, semNo) =>
   remember(`colleges|${courseId}|${semNo}`, async () => {
-    const agg = await aggregateOf(courseId, semNo);
-    const fullMk = ['1', '3'].includes(String(semNo)) ? 75 : 100;
-    const threshold = agg.minPct ?? 40;
+    const [rows, names] = await Promise.all([runAction(6, courseId, semNo), collegeNames()]);
+    return rows.map((r) => ({
+      collegeCode: r.CollegeCode == null ? null : String(r.CollegeCode),
+      collegeName: r.CollegeName || (r.CollegeCode == null ? 'Not in Student_Data' : (names.get(TRY_NUMBER(r.CollegeCode)) ?? '')),
+      students: num(r.Students),
+      pass: num(r.Pass),
+      fail: num(r.Fail),
+      absent: num(r.AbsentUfm),
+    }));
+  });
 
+/**
+ * Students of one paper in one marks band: 0 = absent / UFM, 1 = below the pass line, 2 = up to 50, 3 = 50 to 60,
+ * 4 = 60 to 75, 5 = 75 and above, 6 = every student with marks entered. Same rules as the portal's list (action 7).
+ */
+const paperStudents = (courseId, semNo, paperCode, band) =>
+  remember(`paper|${courseId}|${semNo}|${paperCode}|${band}`, async () => {
     const pool = await getPool2();
     const request = pool.request();
+    request.input('Action', sql.Int, 7);
     request.input('CourseId', sql.BigInt, courseId);
     request.input('SemNo', sql.NVarChar(20), semNo);
-    const rolls = (
-      await request.query(`
-        SELECT SP.RollNo,
-               SUM(SP.HasMarks)                                                    AS Papers,
-               MAX(CASE WHEN SP.Mk IS NOT NULL THEN 1 ELSE 0 END)                  AS AnyNum,
-               SUM(CASE WHEN SP.HasMarks = 1 THEN ISNULL(SP.Mk, 0) ELSE 0 END)     AS Total
-        FROM (
-          SELECT LTRIM(RTRIM(CAST(SM.ROLL_NO AS NVARCHAR(50)))) AS RollNo,
-                 LTRIM(RTRIM(CAST(SM.SamarthCatchnoP AS NVARCHAR(100)))) AS Samarth,
-                 SUM(TRY_CAST(LTRIM(RTRIM(CAST(SM.MARKS AS NVARCHAR(20)))) AS DECIMAL(9, 2))) AS Mk,
-                 MAX(CASE WHEN ISNULL(LTRIM(RTRIM(CAST(SM.MARKS AS NVARCHAR(20)))), '') <> '' THEN 1 ELSE 0 END) AS HasMarks
-          FROM STUDENT_MARKS SM WITH (NOLOCK)
-          WHERE SM.COURSEID = @CourseId
-            AND LTRIM(RTRIM(CAST(SM.SEMNO AS NVARCHAR(20)))) = @SemNo
-            AND ISNULL(LTRIM(RTRIM(CAST(SM.SamarthCatchnoP AS NVARCHAR(100)))), '') <> ''
-            AND ISNULL(LTRIM(RTRIM(CAST(SM.ROLL_NO AS NVARCHAR(50)))), '') <> ''
-          GROUP BY LTRIM(RTRIM(CAST(SM.ROLL_NO AS NVARCHAR(50)))), LTRIM(RTRIM(CAST(SM.SamarthCatchnoP AS NVARCHAR(100))))
-        ) SP
-        GROUP BY SP.RollNo`)
-    ).recordset;
+    request.input('CollegeCode', sql.NVarChar(20), null);
+    request.input('PaperCode', sql.NVarChar(100), paperCode);
+    request.input('Band', sql.Int, band);
+    request.input('TwoCopy', sql.Bit, 0);
+    const result = await request.execute('dbo.Proc_ResultAnalysis');
+    return result.recordset.map((r) => ({
+      rollNo: r.RollNo,
+      copyCode: r.CopyCode ?? '',
+      name: r.StudentName ?? '',
+      collegeCode: r.CollegeCode == null ? null : String(r.CollegeCode),
+      collegeName: r.CollegeName ?? 'Not in Student_Data',
+      marks: r.Marks == null ? null : Number(r.Marks),
+      marksText: r.MarksText ?? '',
+    }));
+  });
 
-    // College of each roll number, from the main database (read-only), in chunks of parameters.
-    const mainPool = await getPool();
-    const collegeOf = new Map();
-    const CHUNK = 1000;
-    for (let i = 0; i < rolls.length; i += CHUNK) {
-      const chunk = rolls.slice(i, i + CHUNK);
-      const req = mainPool.request();
-      const names = chunk.map((r, k) => {
-        req.input(`R${k}`, sql.NVarChar(50), r.RollNo);
-        return `@R${k}`;
-      });
-      const found = await req.query(`
-        SELECT LTRIM(RTRIM(CAST(RollNo AS NVARCHAR(50)))) AS RollNo,
-               LTRIM(RTRIM(CAST(CollegeCode AS NVARCHAR(20)))) AS CollegeCode,
-               LTRIM(RTRIM(CAST(CollegeName AS NVARCHAR(200)))) AS CollegeName
-        FROM Student_Data WITH (NOLOCK)
-        WHERE LTRIM(RTRIM(CAST(RollNo AS NVARCHAR(50)))) IN (${names.join(',')})
-          AND NULLIF(LTRIM(RTRIM(CAST(CollegeCode AS NVARCHAR(20)))), '') IS NOT NULL`);
-      for (const row of found.recordset) {
-        if (!collegeOf.has(row.RollNo)) collegeOf.set(row.RollNo, { code: row.CollegeCode, name: row.CollegeName ?? '' });
+/** Band code of action 8: 0 = absent / UFM, 1 = pass, 2 = fail. */
+const STUDENT_BANDS = { absent: [0], pass: [1], fail: [2], all: [1, 2, 0] };
+const RESULT_LABEL = { 0: 'Absent / UFM', 1: 'Pass', 2: 'Fail' };
+
+/**
+ * Students of one college (or 'NONE' for students not in Student_Data) in one result band, with the marks of every paper.
+ * The portal's list: one row per student, with the copy codes and the marks of each paper.
+ */
+const collegeStudents = (courseId, semNo, collegeCode, band) =>
+  remember(`clgstu|${courseId}|${semNo}|${collegeCode}|${band}`, async () => {
+    const codes = STUDENT_BANDS[band] ?? STUDENT_BANDS.all;
+    const pool = await getPool2();
+    const students = new Map();
+    for (const code of codes) {
+      const request = pool.request();
+      request.input('Action', sql.Int, 8);
+      request.input('CourseId', sql.BigInt, courseId);
+      request.input('SemNo', sql.NVarChar(20), semNo);
+      request.input('CollegeCode', sql.NVarChar(20), collegeCode);
+      request.input('PaperCode', sql.NVarChar(100), null);
+      request.input('Band', sql.Int, code);
+      request.input('TwoCopy', sql.Bit, 0);
+      const result = await request.execute('dbo.Proc_ResultAnalysis');
+      for (const r of result.recordset) {
+        let st = students.get(r.RollNo);
+        if (!st) {
+          st = { rollNo: r.RollNo, name: r.StudentName ?? '', copyCodes: '', result: RESULT_LABEL[code], papers: {} };
+          students.set(r.RollNo, st);
+        }
+        if (r.CopyCode && !st.copyCodes.includes(r.CopyCode)) st.copyCodes = st.copyCodes ? `${st.copyCodes}, ${r.CopyCode}` : r.CopyCode;
+        st.papers[r.CatchNo] = r.Marks != null ? Number(r.Marks) : (r.MarksText ?? '');
       }
     }
-
-    // Count each student once, grouped by college.
-    const byCollege = new Map();
-    for (const r of rolls) {
-      const c = collegeOf.get(r.RollNo) ?? { code: '', name: '' };
-      const row = byCollege.get(c.code) ?? { code: c.code, name: c.name, total: 0, pass: 0, fail: 0, absent: 0, pending: 0 };
-      const papers = num(r.Papers);
-      if (papers === 0) row.pending += 1;
-      else if (num(r.AnyNum) === 0) {
-        row.total += 1;
-        row.absent += 1;
-      } else {
-        row.total += 1;
-        const pct = (num(r.Total) * 100) / (papers * fullMk);
-        if (pct >= threshold) row.pass += 1;
-        else row.fail += 1;
-      }
-      byCollege.set(c.code, row);
-    }
-    return [...byCollege.values()].sort((a, b) => {
-      if (!a.code || !b.code) return a.code ? -1 : b.code ? 1 : 0;
-      return a.code.localeCompare(b.code, undefined, { numeric: true });
-    });
+    return [...students.values()].sort((a, b) => String(a.rollNo).localeCompare(String(b.rollNo)));
   });
 
 // One summary of every course and semester. It is built with a single grouped query (one pass over the
 // marks), kept in memory and saved to disk, so a restart does not start the build again.
-const SUMMARY_TTL_MS = 6 * 60 * 60 * 1000;
+// The grouped rebuild takes a few seconds, so a short lifetime keeps the saved copy close to the live numbers.
+const SUMMARY_TTL_MS = 10 * 60 * 1000;
 const SUMMARY_FILE = path.join(__dirname, '..', '..', '.cache', 'result-summary.json');
-const summary = { data: null, at: 0, building: false, startedAt: 0, promise: null, done: 0, total: 0 };
 /* a build older than this is treated as stuck (a database call that never returned) and started again */
 const BUILD_STALE_MS = 3 * 60 * 1000;
+const summary = { data: null, at: 0, building: false, startedAt: 0, promise: null, done: 0, total: 0 };
 
 const readSummaryFile = () => {
   try {
@@ -389,4 +406,4 @@ const getSummary = (fresh = false) => {
 
 const getSummaryProgress = () => ({ building: summary.building, done: summary.done, total: summary.total });
 
-module.exports = { listCourses, listSemesters, getAnalysis, collegeWise, getSummary, getSummaryProgress, groupedCounts, aggregateOf };
+module.exports = { listCourses, listSemesters, getAnalysis, collegeWise, collegeStudents, paperStudents, getSummary, getSummaryProgress, groupedCounts, aggregateOf };

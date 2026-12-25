@@ -96,8 +96,16 @@ export class VcResultStatusComponent implements OnInit {
     return c ? `${c.course}${c.type ? ` (${c.type})` : ''}` : '';
   });
 
+  /** The semester chosen above, or every semester when none is chosen. The cards use these rows. */
+  protected readonly focusRows = computed(() => {
+    const sem = this.semNo();
+    return sem ? this.rows().filter((r) => r.semNo === sem) : this.rows();
+  });
+
+  protected readonly cardScope = computed(() => (this.semNo() ? `Semester ${this.semNo()}` : 'All semesters'));
+
   protected readonly totals = computed(() => {
-    const rows = this.rows();
+    const rows = this.focusRows();
     const sum = (f: (r: ResultSummaryRow) => number) => rows.reduce((t, r) => t + f(r), 0);
     const total = sum((r) => r.total);
     const pass = sum((r) => r.pass);
@@ -168,7 +176,7 @@ export class VcResultStatusComponent implements OnInit {
     const values = agg ? [agg.absent, ...agg.bands] : [0, 0, 0, 0, 0, 0];
     return {
       tooltip: { trigger: 'axis', confine: true, axisPointer: { type: 'shadow' } },
-      grid: { left: 8, right: 16, top: 28, bottom: 8, containLabel: true },
+      grid: { left: 8, right: 16, top: 56, bottom: 8, containLabel: true },
       xAxis: { type: 'category', data: this.aggLabels(), axisLabel: { fontSize: 11, color: '#627486' } },
       yAxis: {
         type: 'value',
@@ -249,6 +257,8 @@ export class VcResultStatusComponent implements OnInit {
     const courseId = this.courseId();
     const sem = this.semNo();
     if (!courseId || !sem) return;
+    // Search also refreshes the pass and fail table, so both show the same numbers.
+    if (fresh && !this.building()) this.loadSummary(true);
     const seq = ++this.raSeq;
     this.raLoading.set(true);
     this.raError.set('');
@@ -284,11 +294,12 @@ export class VcResultStatusComponent implements OnInit {
   }
 
   /** The first load builds the table in the background; the panel checks back until it is ready. */
-  protected loadSummary(): void {
+  protected loadSummary(fresh = false): void {
     this.building.set(true);
     this.error.set('');
+    const url = `${environment.apiUrl}/dashboard/result-analysis/summary${fresh ? '?fresh=1' : ''}`;
     this.http
-      .get<{ rows: ResultSummaryRow[]; done?: number; total?: number }>(`${environment.apiUrl}/dashboard/result-analysis/summary`, {
+      .get<{ rows: ResultSummaryRow[]; done?: number; total?: number }>(url, {
         observe: 'response',
       })
       .subscribe({

@@ -46,5 +46,8 @@ router.get('/examiner-subject-copy', dashboardController.getExaminerSubjectCopy)
 router.get('/evaluation-report', dashboardController.getEvaluationReport);
 router.get('/result-analysis', dashboardController.getResultAnalysis);
 router.get('/result-analysis/summary', dashboardController.getResultSummary);
+router.get('/result-analysis/colleges', dashboardController.getCollegeWise);
+router.get('/result-analysis/college-students', dashboardController.getCollegeStudents);
+router.get('/result-analysis/paper-students', dashboardController.getPaperStudents);
 
 module.exports = router;

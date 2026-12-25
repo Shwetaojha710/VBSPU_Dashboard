@@ -358,10 +358,10 @@
                   <tr>
                     <td><span class="paper-dot" [style.background]="raColor(i)" aria-hidden="true"></span>{{ p.code }}</td>
                     <td>{{ p.title }}</td>
-                    @for (v of paperCells(p); track $index) {
-                      <td class="num">{{ v | number }}</td>
+                    @for (v of paperCells(p); track $index; let b = $index) {
+                      <td class="num"><button type="button" class="ra-link" (click)="openPaperStudents(p, b)">{{ v | number }}</button></td>
                     }
-                    <td class="num">{{ p.total | number }}</td>
+                    <td class="num"><button type="button" class="ra-link" (click)="openPaperStudents(p, 6)">{{ p.total | number }}</button></td>
                   </tr>
                 } @empty {
                   <tr><td colspan="9" class="empty">No marks entered for this course and semester.</td></tr>
@@ -378,6 +378,56 @@
             {{ a.aggregate.total | number }} students counted. {{ a.aggregate.pending | number }} have no marks yet and are not in the total.
           </p>
           <div class="chart" [appEchart]="raAggChartOptions()"></div>
+
+          <h3 class="card__title">College Wise Result</h3>
+          <p class="card__sub">
+            Pass: {{ raPass() }} or more marks in every paper. Fail: below {{ raPass() }} or AB / UFM in at least one paper.
+            Click a number to see the roll nos.
+          </p>
+          @if (raColleges(); as cols) {
+            <div class="table-wrap">
+              <table class="table table--ra">
+                <thead>
+                  <tr>
+                    <th scope="col">College Code</th>
+                    <th scope="col">College Name</th>
+                    <th scope="col" class="num">Total Students</th>
+                    <th scope="col" class="num">Pass</th>
+                    <th scope="col" class="num">Fail</th>
+                    <th scope="col" class="num">Absent / UFM</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (c of raCollegePageRows(); track $index) {
+                    <tr>
+                      <td>{{ c.collegeCode ?? '-' }}</td>
+                      <td>{{ c.collegeName }}</td>
+                      <td class="num"><button type="button" class="ra-link" (click)="openStudents(c, 'all')">{{ c.students | number }}</button></td>
+                      <td class="num"><button type="button" class="ra-link" (click)="openStudents(c, 'pass')">{{ c.pass | number }}</button></td>
+                      <td class="num"><button type="button" class="ra-link" (click)="openStudents(c, 'fail')">{{ c.fail | number }}</button></td>
+                      <td class="num"><button type="button" class="ra-link" (click)="openStudents(c, 'absent')">{{ c.absent | number }}</button></td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="6" class="empty">No marks entered for this course and semester.</td></tr>
+                  }
+                  <tr class="ra-total">
+                    <td></td>
+                    <td><strong>Total</strong></td>
+                    <td class="num"><strong>{{ raCollegeTotals().students | number }}</strong></td>
+                    <td class="num"><strong>{{ raCollegeTotals().pass | number }}</strong></td>
+                    <td class="num"><strong>{{ raCollegeTotals().fail | number }}</strong></td>
+                    <td class="num"><strong>{{ raCollegeTotals().absent | number }}</strong></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          <app-pager [total]="cols.length" [(page)]="raCollegePage" [(pageSize)]="pageSize" />
+          } @else if (raCollegesLoading()) {
+            <p class="empty ra-loading"><span class="loader__spin" aria-hidden="true"></span>Loading the college wise result.</p>
+          }
+          @if (raCollegesError()) {
+            <p class="page__error" role="alert">{{ raCollegesError() }}</p>
+          }
         } @else if (raLoading()) {
           <p class="empty ra-loading"><span class="loader__spin" aria-hidden="true"></span>Loading result analysis. This can take up to 30 seconds.</p>
         } @else if (!raError()) {
@@ -385,11 +435,104 @@
         }
 
 
+        @if (raStudentsOpen(); as open) {
+          <div class="ra-modal" role="dialog" aria-modal="true" [attr.aria-label]="open.title" (click)="closeStudents()">
+            <div class="ra-modal__panel" (click)="$event.stopPropagation()">
+              <header class="ra-modal__head">
+                <div>
+                  <strong>{{ open.title }}</strong>
+                  <small>{{ open.label }} · {{ raStudentRows().length | number }} students</small>
+                </div>
+                <button type="button" class="ra-modal__close" aria-label="Close" (click)="closeStudents()">×</button>
+              </header>
+              <div class="ra-modal__tools">
+                <input
+                  type="search"
+                  class="combo__search"
+                  placeholder="Search roll no, copy code or name"
+                  aria-label="Search students"
+                  [ngModel]="raStudentQuery()"
+                  (ngModelChange)="raStudentQuery.set($event)"
+                />
+              </div>
+              @if (raStudentsLoading()) {
+                <p class="empty ra-loading"><span class="loader__spin" aria-hidden="true"></span>Loading the roll nos.</p>
+              } @else if (raStudentsError()) {
+                <p class="page__error" role="alert">{{ raStudentsError() }}</p>
+              } @else if (open.kind === 'paper') {
+                <div class="ra-modal__body">
+                  <table class="table table--ra">
+                    <thead>
+                      <tr>
+                        <th scope="col">Sr No</th>
+                        <th scope="col">Roll No</th>
+                        <th scope="col">Copy Code</th>
+                        <th scope="col">Student Name</th>
+                        <th scope="col">College Code</th>
+                        <th scope="col">College Name</th>
+                        <th scope="col" class="num">Marks</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (s of raPaperStudentRows(); track s.rollNo + s.copyCode; let i = $index) {
+                        <tr>
+                          <td>{{ i + 1 }}</td>
+                          <td>{{ s.rollNo }}</td>
+                          <td>{{ s.copyCode }}</td>
+                          <td>{{ s.name }}</td>
+                          <td>{{ s.collegeCode ?? '-' }}</td>
+                          <td>{{ s.collegeName }}</td>
+                          <td class="num">{{ s.marksText || s.marks }}</td>
+                        </tr>
+                      } @empty {
+                        <tr><td colspan="7" class="empty">No students.</td></tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              } @else {
+                <div class="ra-modal__body">
+                  <table class="table table--ra">
+                    <thead>
+                      <tr>
+                        <th scope="col">Sr No</th>
+                        <th scope="col">Roll No</th>
+                        <th scope="col">Copy Code</th>
+                        <th scope="col">Student Name</th>
+                        @for (p of ra()?.papers ?? []; track p.code) {
+                          <th scope="col" class="num" [attr.title]="p.title">{{ p.code }}</th>
+                        }
+                        <th scope="col">Result</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (s of raStudentRows(); track s.rollNo; let i = $index) {
+                        <tr>
+                          <td>{{ i + 1 }}</td>
+                          <td>{{ s.rollNo }}</td>
+                          <td>{{ s.copyCodes }}</td>
+                          <td>{{ s.name }}</td>
+                          @for (p of ra()?.papers ?? []; track p.code) {
+                            <td class="num">{{ s.papers[p.code] }}</td>
+                          }
+                          <td>{{ s.result }}</td>
+                        </tr>
+                      } @empty {
+                        <tr><td [attr.colspan]="(ra()?.papers?.length ?? 0) + 5" class="empty">No students.</td></tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+            </div>
+          </div>
+        }
+
         <section class="pf">
           <div class="pf__head">
             <div>
               <h3 class="card__title">Pass and fail</h3>
-              <p class="card__sub">{{ raCourseLabel() }}. Pass means at or above the pass line; fail means below it.</p>
+              <p class="card__sub">{{ raCourseLabel() }}{{ raSem() ? ' · Semester ' + raSem() : ' · all semesters' }}. Pass means at or above the pass line; fail means below it.</p>
             </div>
           </div>
           @if (raSummary()) {

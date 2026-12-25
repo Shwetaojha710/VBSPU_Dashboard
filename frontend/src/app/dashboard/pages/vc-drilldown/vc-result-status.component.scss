@@ -210,6 +210,20 @@
   min-width: 180px;
 }
 
+// Semester rows are clickable; the chosen one is highlighted
+.rs__row {
+  cursor: pointer;
+
+  &:hover td {
+    background: #f3f8fb;
+  }
+
+  &--on td {
+    background: #e6f0f7;
+    font-weight: 600;
+  }
+}
+
 .ra__search {
   padding: 8px 18px;
   border: 0;
