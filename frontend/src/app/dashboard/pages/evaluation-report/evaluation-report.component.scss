@@ -1176,3 +1176,20 @@ app-pager {
   --pager-accent: #1f4b7a;
   --pager-accent-hover: #173a5e;
 }
+
+// Count links look the same even before the global stylesheet is refreshed
+// College wise result: counts that open the roll-number list
+.ra-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #2685b7;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.ra-total td {
+  background: #f3f8fb;
+}
