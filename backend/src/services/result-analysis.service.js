@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const { getPool, getPool2, sql } = require('../config/db');
 
 /**
@@ -192,52 +194,190 @@ const collegeWise = (courseId, semNo) =>
     });
   });
 
-// One summary of every course and semester, built in the background. It takes a long time on the
-// first run, so requests wait a short while and then get "building" with the progress so far.
-const summary = { data: null, at: 0, building: false, promise: null, done: 0, total: 0 };
+// One summary of every course and semester. It is built with a single grouped query (one pass over the
+// marks), kept in memory and saved to disk, so a restart does not start the build again.
+const SUMMARY_TTL_MS = 6 * 60 * 60 * 1000;
+const SUMMARY_FILE = path.join(__dirname, '..', '..', '.cache', 'result-summary.json');
+const summary = { data: null, at: 0, building: false, startedAt: 0, promise: null, done: 0, total: 0 };
+/* a build older than this is treated as stuck (a database call that never returned) and started again */
+const BUILD_STALE_MS = 3 * 60 * 1000;
+
+const readSummaryFile = () => {
+  try {
+    const entry = JSON.parse(fs.readFileSync(SUMMARY_FILE, 'utf8'));
+    return entry && typeof entry.at === 'number' && entry.data ? entry : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeSummaryFile = (entry) => {
+  try {
+    fs.mkdirSync(path.dirname(SUMMARY_FILE), { recursive: true });
+    const temp = `${SUMMARY_FILE}.tmp`;
+    fs.writeFileSync(temp, JSON.stringify(entry));
+    fs.renameSync(temp, SUMMARY_FILE);
+  } catch (err) {
+    console.error('Could not save the result summary:', err.message);
+  }
+};
+
+/**
+ * Pass, fail, absent and pending counts for every course and semester, in one query. Same rules as
+ * the procedure (dbo.Proc_ResultAnalysis, action 4) for each course and semester:
+ *   marks per student and paper; a student with no numeric marks is absent; no marks at all is pending;
+ *   pass line = MIN_TH for semester 1 and 3 (else 40), as a share of full marks (75 or 100).
+ */
+const groupedCounts = async () => {
+  const pool = await getPool2();
+  const result = await pool.request().query(`
+    SELECT SM.COURSEID AS CourseId,
+           LTRIM(RTRIM(CAST(SM.SEMNO AS NVARCHAR(20)))) AS SemNo,
+           LTRIM(RTRIM(CAST(SM.ROLL_NO AS NVARCHAR(50)))) AS RollNo,
+           LTRIM(RTRIM(CAST(SM.SamarthCatchnoP AS NVARCHAR(100)))) AS Samarth,
+           SUM(TRY_CAST(LTRIM(RTRIM(CAST(SM.MARKS AS NVARCHAR(20)))) AS DECIMAL(9, 2))) AS Mk,
+           MAX(CASE WHEN ISNULL(LTRIM(RTRIM(CAST(SM.MARKS AS NVARCHAR(20)))), '') <> '' THEN 1 ELSE 0 END) AS HasMarks
+    INTO #Pap
+    FROM STUDENT_MARKS SM WITH (NOLOCK)
+    WHERE SM.COURSEID IS NOT NULL
+      AND ISNULL(LTRIM(RTRIM(CAST(SM.SEMNO AS NVARCHAR(20)))), '') <> ''
+      AND ISNULL(LTRIM(RTRIM(CAST(SM.SamarthCatchnoP AS NVARCHAR(100)))), '') <> ''
+      AND ISNULL(LTRIM(RTRIM(CAST(SM.ROLL_NO AS NVARCHAR(50)))), '') <> ''
+    GROUP BY SM.COURSEID, LTRIM(RTRIM(CAST(SM.SEMNO AS NVARCHAR(20)))),
+             LTRIM(RTRIM(CAST(SM.ROLL_NO AS NVARCHAR(50)))), LTRIM(RTRIM(CAST(SM.SamarthCatchnoP AS NVARCHAR(100))));
+
+    SELECT P.CourseId, P.SemNo, P.RollNo,
+           SUM(P.HasMarks) AS Papers,
+           MAX(CASE WHEN P.Mk IS NOT NULL THEN 1 ELSE 0 END) AS AnyNum,
+           SUM(CASE WHEN P.HasMarks = 1 THEN ISNULL(P.Mk, 0) ELSE 0 END) AS Total
+    INTO #Roll
+    FROM #Pap P
+    GROUP BY P.CourseId, P.SemNo, P.RollNo;
+
+    SELECT LTRIM(RTRIM(CAST(PM.SamarthCatchno AS NVARCHAR(100)))) COLLATE DATABASE_DEFAULT AS Samarth,
+           PM.COURSEID AS CourseId,
+           LTRIM(RTRIM(CAST(PM.SEMNO AS NVARCHAR(20)))) AS SemNo,
+           NULLIF(TRY_CAST(LTRIM(RTRIM(CAST(PM.MIN_TH AS NVARCHAR(20)))) AS DECIMAL(9, 2)), 0) AS MinTh
+    INTO #PM
+    FROM PAPERMASTER PM WITH (NOLOCK);
+
+    -- every paper of each course and semester, from all mark rows (the procedure does not need a roll number here)
+    SELECT DISTINCT SM.COURSEID AS CourseId,
+           LTRIM(RTRIM(CAST(SM.SEMNO AS NVARCHAR(20)))) AS SemNo,
+           LTRIM(RTRIM(CAST(SM.SamarthCatchnoP AS NVARCHAR(100)))) AS Samarth
+    INTO #Sam
+    FROM STUDENT_MARKS SM WITH (NOLOCK)
+    WHERE SM.COURSEID IS NOT NULL
+      AND ISNULL(LTRIM(RTRIM(CAST(SM.SEMNO AS NVARCHAR(20)))), '') <> '';
+
+    -- for each course, semester and paper: the paper's MIN_TH (its own row first, else any row of that code)
+    SELECT C.CourseId, C.SemNo, C.Samarth,
+           COALESCE(MAX(CASE WHEN PM.CourseId = C.CourseId AND PM.SemNo = C.SemNo THEN PM.MinTh END), MAX(PM.MinTh)) AS Xv
+    INTO #X
+    FROM (SELECT DISTINCT CourseId, SemNo, Samarth FROM #Sam) C
+    LEFT JOIN #PM PM ON PM.Samarth = C.Samarth COLLATE DATABASE_DEFAULT
+    GROUP BY C.CourseId, C.SemNo, C.Samarth;
+
+    -- one MIN_TH per course and semester: the highest of its papers (semester 1 and 3 only)
+    SELECT X.CourseId, X.SemNo, MAX(X.Xv) AS MinTh
+    INTO #MinTh
+    FROM #X X
+    GROUP BY X.CourseId, X.SemNo;
+
+    -- pass line per course and semester: full marks 75 in semester 1 and 3 (PassMk = MIN_TH there), else 100 and 40
+    SELECT R2.CourseId, R2.SemNo,
+           CAST(CASE WHEN R2.SemNo IN ('1', '3') THEN 75 ELSE 100 END AS DECIMAL(9, 2)) AS FullMk,
+           CAST(CASE WHEN R2.SemNo IN ('1', '3') THEN ISNULL(M.MinTh, 40) ELSE 40 END AS DECIMAL(9, 2)) AS PassMk
+    INTO #Cfg
+    FROM (SELECT DISTINCT CourseId, SemNo FROM #Roll) R2
+    LEFT JOIN #MinTh M ON M.CourseId = R2.CourseId AND M.SemNo = R2.SemNo;
+
+    -- per student: the percentages are stored before they are compared, as the procedure does (its #SA table)
+    SELECT P.CourseId, P.SemNo, P.RollNo,
+           SUM(P.HasMarks) AS Papers,
+           MAX(CASE WHEN P.Mk IS NOT NULL THEN 1 ELSE 0 END) AS AnyNum,
+           SUM(CASE WHEN P.HasMarks = 1 THEN ISNULL(P.Mk, 0) ELSE 0 END) * 100.0
+               / NULLIF(SUM(P.HasMarks) * G.FullMk, 0) AS Pct,
+           SUM(CASE WHEN P.HasMarks = 1 THEN G.PassMk ELSE 0 END) * 100.0
+               / NULLIF(SUM(P.HasMarks) * G.FullMk, 0) AS PassPct
+    INTO #Sa
+    FROM #Pap P
+    JOIN #Cfg G ON G.CourseId = P.CourseId AND G.SemNo = P.SemNo
+    GROUP BY P.CourseId, P.SemNo, P.RollNo, G.FullMk;
+
+    SELECT S.CourseId, S.SemNo,
+           SUM(CASE WHEN S.Papers > 0 THEN 1 ELSE 0 END) AS TotalStudents,
+           SUM(CASE WHEN S.AnyNum = 1 AND S.Pct >= S.PassPct THEN 1 ELSE 0 END) AS Pass,
+           SUM(CASE WHEN S.AnyNum = 1 AND S.Pct < S.PassPct THEN 1 ELSE 0 END) AS Fail,
+           SUM(CASE WHEN S.Papers > 0 AND S.AnyNum = 0 THEN 1 ELSE 0 END) AS AbsentUfm,
+           SUM(CASE WHEN S.Papers = 0 THEN 1 ELSE 0 END) AS Pending
+    FROM #Sa S
+    GROUP BY S.CourseId, S.SemNo;
+  `);
+  return result.recordset.map((r) => ({
+    courseId: Number(r.CourseId),
+    semNo: String(r.SemNo),
+    total: num(r.TotalStudents),
+    pass: num(r.Pass),
+    fail: num(r.Fail),
+    absent: num(r.AbsentUfm),
+    pending: num(r.Pending),
+  }));
+};
 
 const buildSummary = async () => {
-  const combos = await listCombos();
   const courses = await listCourses();
   const byId = new Map(courses.map((c) => [c.courseId, c]));
+  // Every course and semester that has marks, as before; those with no usable paper rows show zeros.
+  const combos = await listCombos();
   summary.total = combos.length;
-  summary.done = 0;
-  const rows = [];
-  // One at a time: the database is shared with other university systems.
-  for (const { courseId, semNo } of combos) {
-    const agg = await aggregateOf(courseId, semNo);
-    // Pass = at or above the pass line: every band from the pass line up.
-    const pass = agg.bands[1] + agg.bands[2] + agg.bands[3] + agg.bands[4];
-    const course = byId.get(courseId);
-    rows.push({
-      courseId,
-      course: course?.course ?? `Course ${courseId}`,
-      type: course?.type ?? '',
-      semNo,
-      total: agg.total,
-      pass,
-      fail: agg.bands[0],
-      absent: agg.absent,
-      pending: agg.pending,
-      passPct: agg.total ? Math.round((pass / agg.total) * 1000) / 10 : null,
-    });
-    summary.done += 1;
+  const counts = await groupedCounts();
+  const seen = new Set(counts.map((c) => `${c.courseId}|${c.semNo}`));
+  for (const cb of combos) {
+    if (!seen.has(`${cb.courseId}|${cb.semNo}`)) {
+      counts.push({ courseId: cb.courseId, semNo: cb.semNo, total: 0, pass: 0, fail: 0, absent: 0, pending: 0 });
+    }
   }
+  const rows = counts.map((c) => {
+    const course = byId.get(c.courseId);
+    return {
+      courseId: c.courseId,
+      course: course?.course ?? `Course ${c.courseId}`,
+      type: course?.type ?? '',
+      semNo: c.semNo,
+      total: c.total,
+      pass: c.pass,
+      fail: c.fail,
+      absent: c.absent,
+      pending: c.pending,
+      passPct: c.total ? Math.round((c.pass / c.total) * 1000) / 10 : null,
+    };
+  });
+  summary.done = rows.length;
   rows.sort((a, b) => a.course.localeCompare(b.course) || a.semNo.localeCompare(b.semNo, undefined, { numeric: true }));
   return { loadedAt: new Date().toISOString(), rows };
 };
 
-// The summary takes a long time to build, so it is kept for hours, not minutes.
-const SUMMARY_TTL_MS = 6 * 60 * 60 * 1000;
-
 const getSummary = (fresh = false) => {
+  if (!summary.data) {
+    const disk = readSummaryFile();
+    if (disk) {
+      summary.data = disk.data;
+      summary.at = disk.at;
+    }
+  }
   if (summary.data && !fresh && Date.now() - summary.at < SUMMARY_TTL_MS) return Promise.resolve(summary.data);
+  if (summary.building && Date.now() - summary.startedAt > BUILD_STALE_MS) summary.building = false;
   if (!summary.building) {
     summary.building = true;
+    summary.startedAt = Date.now();
+    summary.done = 0;
+    summary.total = 0;
     summary.promise = buildSummary()
       .then((data) => {
         summary.data = data;
         summary.at = Date.now();
+        writeSummaryFile({ at: summary.at, data });
         return data;
       })
       .finally(() => {
@@ -249,4 +389,4 @@ const getSummary = (fresh = false) => {
 
 const getSummaryProgress = () => ({ building: summary.building, done: summary.done, total: summary.total });
 
-module.exports = { listCourses, listSemesters, getAnalysis, collegeWise, getSummary, getSummaryProgress };
+module.exports = { listCourses, listSemesters, getAnalysis, collegeWise, getSummary, getSummaryProgress, groupedCounts, aggregateOf };
