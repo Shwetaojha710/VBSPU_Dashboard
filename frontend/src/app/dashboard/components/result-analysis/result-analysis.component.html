@@ -36,7 +36,7 @@
           }
         </select>
       </label>
-      <div class="rs__field rs__field--search college-field"><span class="rs__label">College</span><input type="search" class="rs__search" placeholder="Code or name" aria-label="Search college" autocomplete="off" [ngModel]="raCollegeSearch()" (ngModelChange)="onCollegeTyped($event)" (focus)="raCollegeSuggestOpen.set(true)" (blur)="raCollegeSuggestOpen.set(false)" (keydown.escape)="raCollegeSuggestOpen.set(false)" (keydown.enter)="onCollegeEnter($event)" />
+      <div class="rs__field rs__field--search college-field"><span class="rs__label">College</span><input type="search" class="rs__search" placeholder="Code or name" aria-label="Search college" autocomplete="off" [ngModel]="collegeText()" (ngModelChange)="onCollegeTyped($event)" (focus)="raCollegeSuggestOpen.set(true)" (blur)="onCollegeBlur()" (keydown.escape)="raCollegeSuggestOpen.set(false)" (keydown.enter)="onCollegeEnter($event)" />
         @if (raCollegeSuggestOpen() && raCollegeSuggestions().length) {
           <ul class="college-suggest" aria-label="Matching colleges">
             @for (c of raCollegeSuggestions(); track $index) {
@@ -172,7 +172,7 @@
 
   <h3 class="ra__title ra__title--pf">Pass and fail by semester</h3>
   <p class="ra__sub">{{ courseLabel() }} · {{ cardScope() }}. Click a semester row to choose it above.</p>
-  @if (summary()) {
+  @if (collegeCode() || summary()) {
     @if (rows().length) {
       <div class="rs__stats">
         <article class="rs__stat">

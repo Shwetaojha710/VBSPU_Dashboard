@@ -551,7 +551,8 @@ const getResultAnalysis = async (req, res, next) => {
       res.status(200).json({ courseId, semesters: await resultAnalysisService.listSemesters(courseId) });
       return;
     }
-    res.status(200).json(await resultAnalysisService.getAnalysis(courseId, semNo, req.query.fresh === '1'));
+    const collegeCode = req.query.college ? String(req.query.college) : null;
+    res.status(200).json(await resultAnalysisService.getAnalysis(courseId, semNo, req.query.fresh === '1', collegeCode));
   } catch (err) {
     next(err);
   }
