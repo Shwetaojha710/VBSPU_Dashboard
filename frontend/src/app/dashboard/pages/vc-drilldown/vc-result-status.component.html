@@ -21,6 +21,7 @@
           }
         </select>
       </label>
+      <label class="rs__field rs__field--search"><span class="rs__label">College</span><input type="search" class="rs__search" placeholder="Code or name" aria-label="Search college" [ngModel]="raCollegeSearch()" (ngModelChange)="raCollegeSearch.set($event)" /></label>
       <button type="button" class="ra__search" (click)="loadRa(true)" [disabled]="raLoading() || !semNo()">Search</button>
     </div>
     <div class="rs__actions">
