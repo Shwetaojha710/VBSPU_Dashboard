@@ -557,6 +557,55 @@ const getResultAnalysis = async (req, res, next) => {
   }
 };
 
+/** College wise result of one course and semester, as the portal shows it. */
+const getCollegeWise = async (req, res, next) => {
+  try {
+    const courseId = Number(req.query.courseId);
+    const semNo = String(req.query.sem ?? '');
+    if (!courseId || !semNo) {
+      res.status(400).json({ status: 'error', message: 'courseId and sem are required' });
+      return;
+    }
+    res.status(200).json({ rows: await resultAnalysisService.collegeWise(courseId, semNo) });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/** Students of one college (college=NONE for students not in Student_Data) in one band: all, pass, fail or absent. */
+const getCollegeStudents = async (req, res, next) => {
+  try {
+    const courseId = Number(req.query.courseId);
+    const semNo = String(req.query.sem ?? '');
+    const college = String(req.query.college ?? '');
+    const band = String(req.query.band ?? 'all');
+    if (!courseId || !semNo || !college) {
+      res.status(400).json({ status: 'error', message: 'courseId, sem and college are required' });
+      return;
+    }
+    res.status(200).json({ students: await resultAnalysisService.collegeStudents(courseId, semNo, college, band) });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/** Students of one paper in one marks band (band 0 = absent / UFM, 1..5 = the ranges of the paper table, 6 = all). */
+const getPaperStudents = async (req, res, next) => {
+  try {
+    const courseId = Number(req.query.courseId);
+    const semNo = String(req.query.sem ?? '');
+    const paper = String(req.query.paper ?? '');
+    const band = Number(req.query.band ?? 6);
+    if (!courseId || !semNo || !paper || !Number.isInteger(band) || band < 0 || band > 6) {
+      res.status(400).json({ status: 'error', message: 'courseId, sem, paper and band (0-6) are required' });
+      return;
+    }
+    res.status(200).json({ students: await resultAnalysisService.paperStudents(courseId, semNo, paper, band) });
+  } catch (err) {
+    next(err);
+  }
+};
+
 /** Course-wise pass and fail for every course and semester. Waits briefly, then reports progress while building. */
 const RESULT_SUMMARY_WAIT_MS = 15000;
 const getResultSummary = async (req, res, next) => {
@@ -579,6 +628,9 @@ module.exports = {
   getEvaluationReport,
   getResultAnalysis,
   getResultSummary,
+  getCollegeWise,
+  getCollegeStudents,
+  getPaperStudents,
   getNodalCentreCopyCountFilters,
   getNodalCentreCopyCount,
   getExaminerSubjectCopyFilters,

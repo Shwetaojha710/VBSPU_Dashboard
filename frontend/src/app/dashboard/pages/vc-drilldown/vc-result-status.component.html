@@ -73,13 +73,14 @@
       <p class="ra__sub">
         {{ a.aggregate.total | number }} students counted. {{ a.aggregate.pending | number }} have no marks yet and are not in the total.
       </p>
-      <div class="ra__chart" [appEchart]="aggChartOptions()"></div>
+      <div class="ra__chart ra__chart--tall" [appEchart]="aggChartOptions()"></div>
     } @else if (raLoading()) {
       <p class="rs__empty"><span class="rs__spin" aria-hidden="true"></span>Loading result analysis. This can take up to 30 seconds.</p>
     }
   </div>
 
   <h3 class="ra__title ra__title--pf">Pass and fail by semester</h3>
+  <p class="ra__sub">{{ cardScope() }}. Click a semester row to choose it above.</p>
   @if (summary()) {
     @if (rows().length) {
       <div class="rs__stats">
@@ -118,7 +119,7 @@
           </thead>
           <tbody>
             @for (r of rows(); track r.semNo) {
-              <tr>
+              <tr class="rs__row" [class.rs__row--on]="r.semNo === semNo()" (click)="selectSem(r.semNo)">
                 <td>Semester {{ r.semNo }}</td>
                 <td class="num">{{ r.total | number }}</td>
                 <td class="num rs__pass">{{ r.pass | number }}</td>
