@@ -20,12 +20,13 @@ const remember = (key, load) => {
   return promise;
 };
 
-const runAction = async (action, courseId = null, semNo = null) => {
+const runAction = async (action, courseId = null, semNo = null, collegeCode = null) => {
   const pool = await getPool2();
   const request = pool.request();
   request.input('Action', sql.Int, action);
   request.input('CourseId', sql.BigInt, courseId);
   request.input('SemNo', sql.NVarChar(20), semNo);
+  request.input('CollegeCode', sql.NVarChar(20), collegeCode);
   const result = await request.execute('dbo.Proc_ResultAnalysis');
   return result.recordset ?? [];
 };
@@ -49,18 +50,19 @@ const listSemesters = (courseId) =>
   });
 
 /** Paper-wise bands plus the student-wise aggregate, for one course and semester. */
-const getAnalysis = (courseId, semNo, fresh = false) => {
-  const key = `analysis|${courseId}|${semNo}`;
+const getAnalysis = (courseId, semNo, fresh = false, collegeCode = null) => {
+  const key = `analysis|${courseId}|${semNo}|${collegeCode ?? ''}`;
   // Search asks for a fresh read, so the stamp shows the time the database was read.
   if (fresh) memo.delete(key);
   return remember(key, async () => {
-    const papers = await runAction(3, courseId, semNo);
-    const aggregateRows = await runAction(4, courseId, semNo);
+    const papers = await runAction(3, courseId, semNo, collegeCode);
+    const aggregateRows = await runAction(4, courseId, semNo, collegeCode);
     const agg = aggregateRows[0] ?? {};
     return {
       loadedAt: new Date().toISOString(),
       courseId,
       semNo,
+      collegeCode: collegeCode ?? null,
       papers: papers.map((p) => ({
         code: p.CatchNo ?? '',
         title: p.PaperName ?? '',

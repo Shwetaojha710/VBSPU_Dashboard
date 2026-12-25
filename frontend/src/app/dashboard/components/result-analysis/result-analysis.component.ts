@@ -183,27 +183,35 @@ export class ResultAnalysisComponent implements OnInit {
   /** College rows matching the search box (college code or name). */
   protected readonly raCollegeFiltered = computed(() => {
     const q = this.raCollegeSearch().trim();
-    return (this.raColleges() ?? []).filter((c) => !q || matches(`${c.collegeCode ?? ''} ${c.collegeName}`, q));
+    const code = this.collegeCode();
+    return (this.raColleges() ?? []).filter(
+      (c) => (!code || c.collegeCode === code) && (!q || matches(`${c.collegeCode ?? ''} ${c.collegeName}`, q)),
+    );
   });
   /** Whether the suggestion list under the college box is open. */
   protected readonly raCollegeSuggestOpen = signal(false);
-  /** Colleges whose code or name matches the typed text, at most eight. */
+  /** The college picked in the top box (its code), or null for all colleges. */
+  protected readonly collegeCode = signal<string | null>(null);
+  protected readonly collegeName = signal('');
+  /** What is typed in the top box. */
+  protected readonly collegeText = signal('');
+  /** Colleges whose code or name matches the typed text, at most eight. Only colleges with a code can be picked. */
   protected readonly raCollegeSuggestions = computed(() => {
-    const q = this.raCollegeSearch().trim();
+    const q = this.collegeText().trim();
     if (!q) return [];
-    return (this.raColleges() ?? []).filter((c) => matches(`${c.collegeCode ?? ''} ${c.collegeName}`, q)).slice(0, 8);
+    return (this.raColleges() ?? []).filter((c) => c.collegeCode !== null && matches(`${c.collegeCode} ${c.collegeName}`, q)).slice(0, 8);
   });
 
   protected onCollegeTyped(text: string): void {
-    this.raCollegeSearch.set(text);
+    this.collegeText.set(text);
     this.raCollegeSuggestOpen.set(true);
+    if (!text.trim()) this.clearCollege();
   }
 
-  /** Picks a suggestion: its code goes into the box and the table follows it. */
+  /** Picks a college: the whole panel follows it. */
   protected pickCollege(event: MouseEvent, c: RaCollege): void {
     event.preventDefault();
-    this.raCollegeSearch.set(c.collegeCode ?? c.collegeName);
-    this.raCollegeSuggestOpen.set(false);
+    this.applyCollege(c);
   }
 
   /** Enter picks the first suggestion. */
@@ -211,8 +219,29 @@ export class ResultAnalysisComponent implements OnInit {
     const first = this.raCollegeSuggestions()[0];
     if (!first) return;
     event.preventDefault();
-    this.raCollegeSearch.set(first.collegeCode ?? first.collegeName);
+    this.applyCollege(first);
+  }
+
+  /** Leaving the box without picking puts back the college that is chosen. */
+  protected onCollegeBlur(): void {
     this.raCollegeSuggestOpen.set(false);
+    this.collegeText.set(this.collegeCode() ?? '');
+  }
+
+  private applyCollege(c: RaCollege): void {
+    this.collegeCode.set(c.collegeCode);
+    this.collegeName.set(c.collegeName);
+    this.collegeText.set(c.collegeCode ?? '');
+    this.raCollegeSuggestOpen.set(false);
+    this.loadRa();
+  }
+
+  /** All colleges again. */
+  private clearCollege(): void {
+    if (!this.collegeCode()) return;
+    this.collegeCode.set(null);
+    this.collegeName.set('');
+    this.loadRa();
   }
 
   protected readonly raCollegePage = linkedSignal({ source: () => this.raCollegeFiltered(), computation: () => 0 });
@@ -231,13 +260,37 @@ export class ResultAnalysisComponent implements OnInit {
   protected readonly raStudentQuery = signal('');
 
   /** Rows of the course and semester chosen above. The pass and fail cards and table use these. */
-  protected readonly rows = computed(() => {
+  protected readonly rows = computed<ResultSummaryRow[]>(() => {
     const id = this.courseId();
     const sem = this.semNo();
+    if (this.collegeCode()) {
+      // One college: its own numbers for the chosen semester, from the same analysis as the paper table.
+      const a = this.ra();
+      if (!a || a.courseId !== id) return [];
+      const g = a.aggregate;
+      const pass = g.bands.slice(1).reduce((t, v) => t + v, 0);
+      return [
+        {
+          courseId: id ?? 0,
+          course: this.courseLabel(),
+          type: '',
+          semNo: a.semNo,
+          total: g.total,
+          pass,
+          fail: g.bands[0] ?? 0,
+          absent: g.absent,
+          pending: g.pending,
+          passPct: g.total ? Math.round((pass / g.total) * 1000) / 10 : null,
+        },
+      ];
+    }
     return (this.summary() ?? []).filter((r) => r.courseId === id && (!sem || r.semNo === sem));
   });
 
-  protected readonly cardScope = computed(() => (this.semNo() ? `Semester ${this.semNo()}` : 'All semesters'));
+  protected readonly cardScope = computed(() => {
+    const sem = this.semNo() ? `Semester ${this.semNo()}` : 'All semesters';
+    return this.collegeCode() ? `${this.collegeName()} · ${sem}` : sem;
+  });
 
   protected readonly courseLabel = computed(() => {
     const c = this.courses().find((x) => x.courseId === this.courseId());
@@ -299,7 +352,8 @@ export class ResultAnalysisComponent implements OnInit {
   protected readonly raSubtitle = computed(() => {
     const a = this.ra();
     if (!a || !this.courseLabel()) return 'Marks bands for each paper, and the student aggregate, for one course and semester.';
-    return `${this.courseLabel()} · Semester ${a.semNo} · Data as on ${stamp(a.loadedAt)}`;
+    const college = this.collegeCode() ? ` · ${this.collegeCode()} ${this.collegeName()}` : '';
+    return `${this.courseLabel()} · Semester ${a.semNo}${college} · Data as on ${stamp(a.loadedAt)}`;
   });
 
   /** Students per band for each paper, one line per paper. */
@@ -389,6 +443,9 @@ export class ResultAnalysisComponent implements OnInit {
   protected selectCourse(courseId: number): void {
     const seq = ++this.raSeq;
     this.courseId.set(courseId);
+    this.collegeCode.set(null);
+    this.collegeName.set('');
+    this.collegeText.set('');
     this.semNo.set('');
     this.semesters.set([]);
     this.ra.set(null);
@@ -427,6 +484,8 @@ export class ResultAnalysisComponent implements OnInit {
     this.raLoading.set(true);
     this.raError.set('');
     const params: Record<string, string> = { courseId: String(courseId), sem };
+    const college = this.collegeCode();
+    if (college) params['college'] = college;
     if (fresh) params['fresh'] = '1';
     this.http.get<RaAnalysis>(`${environment.apiUrl}/dashboard/result-analysis`, { params }).subscribe({
       next: (res) => {
