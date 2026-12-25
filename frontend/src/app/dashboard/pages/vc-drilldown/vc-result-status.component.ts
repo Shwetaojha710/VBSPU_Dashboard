@@ -2,6 +2,7 @@ import { DecimalPipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { environment } from '../../../../environments/environment';
 
 interface ResultCourse {
@@ -26,7 +27,7 @@ interface ResultSummaryRow {
 /** VC dashboard panel: pass and fail for one course, semester by semester. */
 @Component({
   selector: 'app-vc-result-status',
-  imports: [DecimalPipe, FormsModule],
+  imports: [DecimalPipe, FormsModule, RouterLink],
   templateUrl: './vc-result-status.component.html',
   styleUrls: ['./vc-section.scss', './vc-result-status.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush

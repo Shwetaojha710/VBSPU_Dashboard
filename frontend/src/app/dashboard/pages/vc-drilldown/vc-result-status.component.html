@@ -12,6 +12,7 @@
         }
       </select>
     </label>
+    <a class="rs__link" routerLink="/evaluation-report" [queryParams]="{ tab: 'result' }">Full report →</a>
   </header>
 
   @if (summary()) {
