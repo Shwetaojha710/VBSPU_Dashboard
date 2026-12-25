@@ -22,6 +22,9 @@
     <div class="toolbar">
       <button type="button" class="btn" (click)="exportExcel()" [disabled]="!data()"><app-icon [name]="'download'" [size]="16"></app-icon>Excel</button>
       <button type="button" class="btn" (click)="print()" [disabled]="!data()">Print</button>
+      @if (activeTab() === 'result') {
+        <button type="button" class="btn" (click)="downloadPdf()" [disabled]="!ra()">PDF</button>
+      }
       <button type="button" class="btn btn--primary" (click)="load(true)" [disabled]="loading() || updating()">Refresh</button>
     </div>
   </header>
@@ -331,7 +334,20 @@
               }
             </select>
           </label>
-          <label class="field"><span class="field__label">College</span><input type="search" class="field__control" placeholder="Code or name" aria-label="Search college" [ngModel]="raCollegeSearch()" (ngModelChange)="raCollegeSearch.set($event)" /></label>
+          <div class="field college-field"><span class="field__label">College</span><input type="search" class="field__control" placeholder="Code or name" aria-label="Search college" autocomplete="off" [ngModel]="raCollegeSearch()" (ngModelChange)="onCollegeTyped($event)" (focus)="raCollegeSuggestOpen.set(true)" (blur)="raCollegeSuggestOpen.set(false)" (keydown.escape)="raCollegeSuggestOpen.set(false)" (keydown.enter)="onCollegeEnter($event)" />
+            @if (raCollegeSuggestOpen() && raCollegeSuggestions().length) {
+              <ul class="college-suggest" aria-label="Matching colleges">
+                @for (c of raCollegeSuggestions(); track $index) {
+                  <li>
+                    <button type="button" class="college-suggest__item" (mousedown)="pickCollege($event, c)">
+                      <span class="college-suggest__code">{{ c.collegeCode ?? '-' }}</span>
+                      <span class="college-suggest__name">{{ c.collegeName }}</span>
+                    </button>
+                  </li>
+                }
+              </ul>
+            }
+          </div>
           <button type="button" class="btn btn--primary" (click)="loadRa(true)" [disabled]="raLoading() || !raSem()">Search</button>
         </div>
 

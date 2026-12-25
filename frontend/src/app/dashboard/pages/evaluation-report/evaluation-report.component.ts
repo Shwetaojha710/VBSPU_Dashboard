@@ -8,7 +8,7 @@ import { environment } from '../../../../environments/environment';
 import { EchartDirective } from '../../components/echart/echart.directive';
 import { IconComponent } from '../../components/icon/icon.component';
 import { PagerComponent } from '../../components/pager/pager.component';
-import { printResultDocument, renderChartForPrint, resultPrintHtml, type RenderSize } from '../../components/result-print';
+import { printResultDocument, renderChartForPrint, resultPrintHtml, type RenderSize, type ResultPrintData } from '../../components/result-print';
 import type { IconName } from '../../dashboard.models';
 
 type ChartType = 'bar' | 'column';
@@ -726,6 +726,36 @@ export class EvaluationReportComponent implements OnInit {
     const q = this.raCollegeSearch().trim();
     return (this.raColleges() ?? []).filter((c) => !q || matchesSearch(`${c.collegeCode ?? ''} ${c.collegeName}`, q));
   });
+  /** Whether the suggestion list under the college box is open. */
+  protected readonly raCollegeSuggestOpen = signal(false);
+  /** Colleges whose code or name matches the typed text, at most eight. */
+  protected readonly raCollegeSuggestions = computed(() => {
+    const q = this.raCollegeSearch().trim();
+    if (!q) return [];
+    return (this.raColleges() ?? []).filter((c) => matchesSearch(`${c.collegeCode ?? ''} ${c.collegeName}`, q)).slice(0, 8);
+  });
+
+  protected onCollegeTyped(text: string): void {
+    this.raCollegeSearch.set(text);
+    this.raCollegeSuggestOpen.set(true);
+  }
+
+  /** Picks a suggestion: its code goes into the box and the table follows it. */
+  protected pickCollege(event: MouseEvent, c: RaCollege): void {
+    event.preventDefault();
+    this.raCollegeSearch.set(c.collegeCode ?? c.collegeName);
+    this.raCollegeSuggestOpen.set(false);
+  }
+
+  /** Enter picks the first suggestion. */
+  protected onCollegeEnter(event: Event): void {
+    const first = this.raCollegeSuggestions()[0];
+    if (!first) return;
+    event.preventDefault();
+    this.raCollegeSearch.set(first.collegeCode ?? first.collegeName);
+    this.raCollegeSuggestOpen.set(false);
+  }
+
   protected readonly raCollegePage = linkedSignal({ source: () => this.raCollegeFiltered(), computation: () => 0 });
   protected readonly raCollegePageRows = computed(() => {
     const rows = this.raCollegeFiltered();
@@ -2133,18 +2163,17 @@ export class EvaluationReportComponent implements OnInit {
    * Print / PDF: the content of the open tab as it is on screen (cards, charts, graphs and tables), with the
    * title block. Charts are copied as images, since a copied canvas is blank. Buttons, filters and tabs are left out.
    */
-  /** The Result Analysis laid out like the portal's PDF: paper table and chart, aggregate, college wise result. */
-  private async resultPrint(): Promise<void> {
+  /** The Result Analysis as the portal's PDF lays it out: the data for the print and for the PDF. */
+  private async resultPrintData(): Promise<ResultPrintData | null> {
     const echarts = await import('echarts');
     const a = this.ra();
-    if (!a) return;
+    if (!a) return null;
     const chartUrl = (selector: string, size?: RenderSize): string => {
       const el = this.host.nativeElement.querySelector<HTMLElement>(selector);
       const inst = el ? echarts.getInstanceByDom(el) : undefined;
       return inst ? renderChartForPrint(echarts, inst, size) : '';
     };
-    printResultDocument(
-      resultPrintHtml({
+    return {
         courseLabel: this.raCourseLabel(),
         semNo: a.semNo,
         loadedAt: a.loadedAt,
@@ -2160,13 +2189,22 @@ export class EvaluationReportComponent implements OnInit {
         },
         paperChartUrl: chartUrl('.chart--tall', { width: 620, height: 460, legend: false }),
         aggChartUrl: chartUrl('.chart:not(.chart--tall)'),
-      }),
-    );
+    };
   }
 
+  /** PDF download of the Result tab: the same content as the print. */
+  protected async downloadPdf(): Promise<void> {
+    const d = await this.resultPrintData();
+    if (!d) return;
+    const { saveResultPdf } = await import('../../components/result-pdf');
+    saveResultPdf(d);
+  }
+
+  /** Print: the Result tab as the portal's PDF lays it out; the other tabs print as they are. */
   protected async print(): Promise<void> {
     if (this.activeTab() === 'result' && this.ra()) {
-      await this.resultPrint();
+      const d = await this.resultPrintData();
+      if (d) printResultDocument(resultPrintHtml(d));
       return;
     }
     const doc = this.buildSheet();

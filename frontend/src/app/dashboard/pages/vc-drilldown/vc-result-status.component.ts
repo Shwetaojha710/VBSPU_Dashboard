@@ -17,7 +17,7 @@ import type { EChartsOption } from 'echarts';
 import { environment } from '../../../../environments/environment';
 import { EchartDirective } from '../../components/echart/echart.directive';
 import { PagerComponent } from '../../components/pager/pager.component';
-import { printResultDocument, renderChartForPrint, resultPrintHtml, type RenderSize } from '../../components/result-print';
+import { printResultDocument, renderChartForPrint, resultPrintHtml, type RenderSize, type ResultPrintData } from '../../components/result-print';
 
 interface ResultCourse {
   courseId: number;
@@ -153,6 +153,36 @@ export class VcResultStatusComponent implements OnInit {
     const q = this.raCollegeSearch().trim();
     return (this.raColleges() ?? []).filter((c) => !q || matches(`${c.collegeCode ?? ''} ${c.collegeName}`, q));
   });
+  /** Whether the suggestion list under the college box is open. */
+  protected readonly raCollegeSuggestOpen = signal(false);
+  /** Colleges whose code or name matches the typed text, at most eight. */
+  protected readonly raCollegeSuggestions = computed(() => {
+    const q = this.raCollegeSearch().trim();
+    if (!q) return [];
+    return (this.raColleges() ?? []).filter((c) => matches(`${c.collegeCode ?? ''} ${c.collegeName}`, q)).slice(0, 8);
+  });
+
+  protected onCollegeTyped(text: string): void {
+    this.raCollegeSearch.set(text);
+    this.raCollegeSuggestOpen.set(true);
+  }
+
+  /** Picks a suggestion: its code goes into the box and the table follows it. */
+  protected pickCollege(event: MouseEvent, c: RaCollege): void {
+    event.preventDefault();
+    this.raCollegeSearch.set(c.collegeCode ?? c.collegeName);
+    this.raCollegeSuggestOpen.set(false);
+  }
+
+  /** Enter picks the first suggestion. */
+  protected onCollegeEnter(event: Event): void {
+    const first = this.raCollegeSuggestions()[0];
+    if (!first) return;
+    event.preventDefault();
+    this.raCollegeSearch.set(first.collegeCode ?? first.collegeName);
+    this.raCollegeSuggestOpen.set(false);
+  }
+
   protected readonly raCollegePage = linkedSignal({ source: () => this.raCollegeFiltered(), computation: () => 0 });
   protected readonly raCollegePageRows = computed(() => {
     const rows = this.raCollegeFiltered();
@@ -520,18 +550,17 @@ export class VcResultStatusComponent implements OnInit {
     return el.closest('.rs, .ra')?.querySelector('h2, h3')?.textContent?.trim() ?? '';
   }
 
-  /** Print: the Result Analysis laid out like the portal's PDF (paper table and chart, aggregate, college wise result). */
-  protected async print(): Promise<void> {
+  /** The Result Analysis as the portal's PDF lays it out: the data for the print and for the PDF. */
+  private async resultPrintData(): Promise<ResultPrintData | null> {
     const a = this.ra();
-    if (!a) return;
+    if (!a) return null;
     const echarts = await import('echarts');
     const chartUrl = (index: number, size?: RenderSize): string => {
       const el = Array.from(this.host.nativeElement.querySelectorAll<HTMLElement>('.ra__chart'))[index];
       const inst = el ? echarts.getInstanceByDom(el) : undefined;
       return inst ? renderChartForPrint(echarts, inst, size) : '';
     };
-    printResultDocument(
-      resultPrintHtml({
+    return {
         courseLabel: this.courseLabel(),
         semNo: a.semNo,
         loadedAt: a.loadedAt,
@@ -543,8 +572,21 @@ export class VcResultStatusComponent implements OnInit {
         passFail: { label: `${this.courseLabel()} · ${this.cardScope()}`, totals: this.totals(), rows: this.rows() },
         paperChartUrl: chartUrl(0, { width: 620, height: 460, legend: false }),
         aggChartUrl: chartUrl(1),
-      }),
-    );
+    };
+  }
+
+  /** PDF download: the same content as the print. */
+  protected async downloadPdf(): Promise<void> {
+    const d = await this.resultPrintData();
+    if (!d) return;
+    const { saveResultPdf } = await import('../../components/result-pdf');
+    saveResultPdf(d);
+  }
+
+  /** Print: the Result Analysis as the portal's PDF lays it out. */
+  protected async print(): Promise<void> {
+    const d = await this.resultPrintData();
+    if (d) printResultDocument(resultPrintHtml(d));
   }
 
   /** Excel: every table of the panel (paper, college and pass and fail), each under its heading, as an .xls file. */
