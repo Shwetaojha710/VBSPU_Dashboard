@@ -1,11 +1,23 @@
 import { DecimalPipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  ChangeDetectorRef,
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
+  inject,
+  linkedSignal,
+  OnInit,
+  signal,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import type { EChartsOption } from 'echarts';
 import { environment } from '../../../../environments/environment';
 import { EchartDirective } from '../../components/echart/echart.directive';
+import { PagerComponent } from '../../components/pager/pager.component';
 
 interface ResultCourse {
   courseId: number;
@@ -46,8 +58,62 @@ interface RaAnalysis {
   aggregate: { absent: number; pending: number; bands: number[]; total: number; minPct: number | null };
 }
 
+/** One college row of the College Wise Result. A null code is students not in Student_Data. */
+interface RaCollege {
+  collegeCode: string | null;
+  collegeName: string;
+  students: number;
+  pass: number;
+  fail: number;
+  absent: number;
+}
+
+/** One student of a college list, with the marks of each paper by paper code. */
+interface RaStudent {
+  rollNo: string;
+  name: string;
+  copyCodes: string;
+  result: string;
+  papers: Record<string, number | string>;
+}
+
+/** One student of a paper list. */
+interface RaPaperStudent {
+  rollNo: string;
+  copyCode: string;
+  name: string;
+  collegeCode: string | null;
+  collegeName: string;
+  marks: number | null;
+  marksText: string;
+}
+
+type RaBand = 'all' | 'pass' | 'fail' | 'absent';
+
+const RA_BAND_LABEL: Record<RaBand, string> = { all: 'All students', pass: 'Pass', fail: 'Fail', absent: 'Absent / UFM' };
+
 /** Same colours as the Evaluation Report, so a paper has the same colour on both screens. */
 const PAPER_PALETTE = ['#2563eb', '#16a34a', '#f59e0b', '#dc2626', '#7c3aed', '#0891b2', '#db2777', '#65a30d', '#ea580c', '#4f46e5', '#0d9488', '#a16207'];
+
+const UNIVERSITY_NAME = 'Veer Bahadur Singh Purvanchal University, Jaunpur';
+
+const PRINT_CSS = `
+@page { size: A4 landscape; margin: 10mm; }
+#vc-print-host { display: none; }
+@media print {
+  body > *:not(#vc-print-host) { display: none !important; }
+  html, body { height: auto !important; overflow: visible !important; }
+  #vc-print-host { display: block !important; color: #000; font-family: Arial, Helvetica, sans-serif; }
+  #vc-print-host * { max-height: none !important; overflow: visible !important; }
+  #vc-print-host div, #vc-print-host section, #vc-print-host article { height: auto !important; min-height: 0 !important; }
+  #vc-print-host table { width: 100%; border-collapse: collapse; font-size: 10px; }
+  #vc-print-host img { max-width: 100%; height: auto; page-break-inside: avoid; }
+  #vc-print-host .ra-modal { display: none !important; }
+  #vc-print-host h2, #vc-print-host h3, #vc-print-host h4 { page-break-after: avoid; }
+  #vc-print-host td, #vc-print-host th { border: 1px solid #666; padding: 3px 5px; }
+  #vc-print-host tr { page-break-inside: avoid; }
+  #vc-print-host thead { display: table-header-group; }
+}`;
 
 const fmt = (n: number): string => n.toLocaleString('en-IN');
 
@@ -58,19 +124,28 @@ const stamp = (iso: string): string => {
   return `${p(d.getDate())}-${p(d.getMonth() + 1)}-${d.getFullYear()} ${p(h % 12 || 12)}:${p(d.getMinutes())} ${h < 12 ? 'AM' : 'PM'}`;
 };
 
-/** VC dashboard panel: the Result Analysis of the Evaluation Report, plus pass and fail by semester. */
+const escapeHtml = (s: string): string =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+const matches = (haystack: string, q: string): boolean => haystack.toLowerCase().includes(q.toLowerCase());
+
+/** VC dashboard panel: the Result Analysis of the Evaluation Report, with its college table, print and Excel. */
 @Component({
   selector: 'app-vc-result-status',
-  imports: [DecimalPipe, FormsModule, RouterLink, EchartDirective],
+  imports: [DecimalPipe, FormsModule, RouterLink, EchartDirective, PagerComponent],
   templateUrl: './vc-result-status.component.html',
   styleUrls: ['./vc-section.scss', './vc-result-status.component.scss'],
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class VcResultStatusComponent implements OnInit {
   private readonly http = inject(HttpClient);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly cdr = inject(ChangeDetectorRef);
   /** Stops the background check once the panel is closed. */
   private closed = false;
   private raSeq = 0;
+  private raCollegeSeq = 0;
+  private raStudentSeq = 0;
 
   protected readonly courses = signal<ResultCourse[]>([]);
   protected readonly courseId = signal<number | null>(null);
@@ -86,26 +161,42 @@ export class VcResultStatusComponent implements OnInit {
   protected readonly raLoading = signal(false);
   protected readonly raError = signal('');
 
+  // College wise result and the lists behind its counts
+  protected readonly raColleges = signal<RaCollege[] | null>(null);
+  protected readonly raCollegesLoading = signal(false);
+  protected readonly raCollegesError = signal('');
+  protected readonly collegePageSize = signal(10);
+  protected readonly raCollegePage = linkedSignal({ source: () => this.raColleges(), computation: () => 0 });
+  protected readonly raCollegePageRows = computed(() => {
+    const rows = this.raColleges() ?? [];
+    const size = this.collegePageSize();
+    const start = this.raCollegePage() * size;
+    return rows.slice(start, start + size);
+  });
+  /** The list opened from a count: a college, or one paper and marks band. */
+  protected readonly raStudentsOpen = signal<{ kind: 'college' | 'paper'; title: string; label: string } | null>(null);
+  protected readonly raStudents = signal<RaStudent[]>([]);
+  protected readonly raPaperStudents = signal<RaPaperStudent[]>([]);
+  protected readonly raStudentsLoading = signal(false);
+  protected readonly raStudentsError = signal('');
+  protected readonly raStudentQuery = signal('');
+
+  /** Rows of the course and semester chosen above. The pass and fail cards and table use these. */
   protected readonly rows = computed(() => {
     const id = this.courseId();
-    return (this.summary() ?? []).filter((r) => r.courseId === id);
+    const sem = this.semNo();
+    return (this.summary() ?? []).filter((r) => r.courseId === id && (!sem || r.semNo === sem));
   });
+
+  protected readonly cardScope = computed(() => (this.semNo() ? `Semester ${this.semNo()}` : 'All semesters'));
 
   protected readonly courseLabel = computed(() => {
     const c = this.courses().find((x) => x.courseId === this.courseId());
     return c ? `${c.course}${c.type ? ` (${c.type})` : ''}` : '';
   });
 
-  /** The semester chosen above, or every semester when none is chosen. The cards use these rows. */
-  protected readonly focusRows = computed(() => {
-    const sem = this.semNo();
-    return sem ? this.rows().filter((r) => r.semNo === sem) : this.rows();
-  });
-
-  protected readonly cardScope = computed(() => (this.semNo() ? `Semester ${this.semNo()}` : 'All semesters'));
-
   protected readonly totals = computed(() => {
-    const rows = this.focusRows();
+    const rows = this.rows();
     const sum = (f: (r: ResultSummaryRow) => number) => rows.reduce((t, r) => t + f(r), 0);
     const total = sum((r) => r.total);
     const pass = sum((r) => r.pass);
@@ -119,8 +210,31 @@ export class VcResultStatusComponent implements OnInit {
     };
   });
 
+  protected readonly raCollegeTotals = computed(() => {
+    const rows = this.raColleges() ?? [];
+    const sum = (f: (r: RaCollege) => number) => rows.reduce((t, r) => t + f(r), 0);
+    return {
+      students: sum((r) => r.students),
+      pass: sum((r) => r.pass),
+      fail: sum((r) => r.fail),
+      absent: sum((r) => r.absent),
+    };
+  });
+
+  /** Rows of the open college list, narrowed by the search box. */
+  protected readonly raStudentRows = computed(() => {
+    const q = this.raStudentQuery().trim();
+    return this.raStudents().filter((s) => !q || matches(`${s.rollNo} ${s.copyCodes} ${s.name}`, q));
+  });
+
+  /** Rows of the open paper list, narrowed by the search box. */
+  protected readonly raPaperStudentRows = computed(() => {
+    const q = this.raStudentQuery().trim();
+    return this.raPaperStudents().filter((s) => !q || matches(`${s.rollNo} ${s.copyCode} ${s.name}`, q));
+  });
+
   /** Pass line for the paper bands: MIN_TH in semester 1 and 3, otherwise 40. */
-  private readonly raPass = computed(() => this.ra()?.papers.find((p) => (p.minTh ?? 0) > 0)?.minTh ?? 40);
+  protected readonly raPass = computed(() => this.ra()?.papers.find((p) => (p.minTh ?? 0) > 0)?.minTh ?? 40);
 
   protected readonly paperLabels = computed(() => {
     const p = this.raPass();
@@ -229,6 +343,7 @@ export class VcResultStatusComponent implements OnInit {
     this.semNo.set('');
     this.semesters.set([]);
     this.ra.set(null);
+    this.raColleges.set(null);
     this.raLoading.set(true);
     this.raError.set('');
     this.http
@@ -252,13 +367,13 @@ export class VcResultStatusComponent implements OnInit {
     this.loadRa();
   }
 
-  /** Loads the paper bands and the aggregate. The Search button asks the server for fresh numbers. */
+  /** Loads the paper bands, the aggregate and the college table. Search also refreshes the pass and fail table. */
   protected loadRa(fresh = false): void {
     const courseId = this.courseId();
     const sem = this.semNo();
     if (!courseId || !sem) return;
-    // Search also refreshes the pass and fail table, so both show the same numbers.
     if (fresh && !this.building()) this.loadSummary(true);
+    this.loadRaColleges(courseId, sem);
     const seq = ++this.raSeq;
     this.raLoading.set(true);
     this.raError.set('');
@@ -281,6 +396,90 @@ export class VcResultStatusComponent implements OnInit {
     this.raLoading.set(false);
   }
 
+  private loadRaColleges(courseId: number, sem: string): void {
+    const seq = ++this.raCollegeSeq;
+    this.raCollegesLoading.set(true);
+    this.raCollegesError.set('');
+    this.http
+      .get<{ rows: RaCollege[] }>(`${environment.apiUrl}/dashboard/result-analysis/colleges`, { params: { courseId: String(courseId), sem } })
+      .subscribe({
+        next: (res) => {
+          if (seq !== this.raCollegeSeq) return;
+          this.raColleges.set(res.rows);
+          this.raCollegesLoading.set(false);
+        },
+        error: () => {
+          if (seq !== this.raCollegeSeq) return;
+          this.raCollegesError.set('College wise result is not available right now. Please try again.');
+          this.raCollegesLoading.set(false);
+        },
+      });
+  }
+
+  /** Opens the roll numbers behind one count of the college table. */
+  protected openStudents(row: RaCollege, band: RaBand): void {
+    const college = row.collegeCode ?? 'NONE';
+    this.raStudentsOpen.set({ kind: 'college', title: row.collegeName, label: RA_BAND_LABEL[band] });
+    this.raStudents.set([]);
+    this.raStudentQuery.set('');
+    this.raStudentsError.set('');
+    const courseId = this.courseId();
+    const sem = this.semNo();
+    if (!courseId || !sem) return;
+    const seq = ++this.raStudentSeq;
+    this.raStudentsLoading.set(true);
+    this.http
+      .get<{ students: RaStudent[] }>(`${environment.apiUrl}/dashboard/result-analysis/college-students`, {
+        params: { courseId: String(courseId), sem, college, band },
+      })
+      .subscribe({
+        next: (res) => {
+          if (seq !== this.raStudentSeq) return;
+          this.raStudents.set(res.students);
+          this.raStudentsLoading.set(false);
+        },
+        error: () => {
+          if (seq !== this.raStudentSeq) return;
+          this.raStudentsError.set('The roll numbers are not available right now. Please try again.');
+          this.raStudentsLoading.set(false);
+        },
+      });
+  }
+
+  /** Opens the students of one paper in one marks band: 0 = absent / UFM, 1..5 = the ranges of the table, 6 = all. */
+  protected openPaperStudents(paper: RaPaper, band: number): void {
+    const label = band === 6 ? 'All students' : (this.paperLabels()[band] ?? '');
+    this.raStudentsOpen.set({ kind: 'paper', title: `${paper.code} · ${paper.title}`, label });
+    this.raPaperStudents.set([]);
+    this.raStudentQuery.set('');
+    this.raStudentsError.set('');
+    const courseId = this.courseId();
+    const sem = this.semNo();
+    if (!courseId || !sem) return;
+    const seq = ++this.raStudentSeq;
+    this.raStudentsLoading.set(true);
+    this.http
+      .get<{ students: RaPaperStudent[] }>(`${environment.apiUrl}/dashboard/result-analysis/paper-students`, {
+        params: { courseId: String(courseId), sem, paper: paper.code, band: String(band) },
+      })
+      .subscribe({
+        next: (res) => {
+          if (seq !== this.raStudentSeq) return;
+          this.raPaperStudents.set(res.students);
+          this.raStudentsLoading.set(false);
+        },
+        error: () => {
+          if (seq !== this.raStudentSeq) return;
+          this.raStudentsError.set('The students are not available right now. Please try again.');
+          this.raStudentsLoading.set(false);
+        },
+      });
+  }
+
+  protected closeStudents(): void {
+    this.raStudentsOpen.set(null);
+  }
+
   protected paperCells(p: RaPaper): number[] {
     return [p.absent, ...p.bands];
   }
@@ -299,9 +498,7 @@ export class VcResultStatusComponent implements OnInit {
     this.error.set('');
     const url = `${environment.apiUrl}/dashboard/result-analysis/summary${fresh ? '?fresh=1' : ''}`;
     this.http
-      .get<{ rows: ResultSummaryRow[]; done?: number; total?: number }>(url, {
-        observe: 'response',
-      })
+      .get<{ rows: ResultSummaryRow[]; done?: number; total?: number }>(url, { observe: 'response' })
       .subscribe({
         next: (res) => {
           const body = res.body;
@@ -324,5 +521,99 @@ export class VcResultStatusComponent implements OnInit {
           this.error.set('Pass and fail table is not available right now. Please try again.');
         },
       });
+  }
+
+  /** Shows every row of the paged college table, for the printed copy. Returns the function that puts the page back. */
+  private showAllRowsForPrint(): () => void {
+    const savedPage = this.raCollegePage();
+    const savedSize = this.collegePageSize();
+    this.raCollegePage.set(0);
+    this.collegePageSize.set(1000000);
+    this.cdr.detectChanges();
+    return () => {
+      this.raCollegePage.set(savedPage);
+      this.collegePageSize.set(savedSize);
+      this.cdr.detectChanges();
+    };
+  }
+
+  /** Heading of a table or chart: the nearest heading above it in its card. */
+  private headingOf(el: HTMLElement): string {
+    let n = el.previousElementSibling;
+    while (n) {
+      if (/^H[2-4]$/.test(n.tagName)) return n.textContent?.trim() ?? '';
+      n = n.previousElementSibling;
+    }
+    return el.closest('.rs, .ra')?.querySelector('h2, h3')?.textContent?.trim() ?? '';
+  }
+
+  /** Print: the panel as it is on screen (cards, charts, tables, every row), without buttons, filters and inputs. */
+  protected async print(): Promise<void> {
+    const echarts = await import('echarts');
+    const restore = this.showAllRowsForPrint();
+    const source = this.host.nativeElement;
+    const copy = source.cloneNode(true) as HTMLElement;
+    restore();
+    const liveCharts = Array.from(source.querySelectorAll<HTMLElement>('.ra__chart'));
+    const copyCharts = Array.from(copy.querySelectorAll<HTMLElement>('.ra__chart'));
+    liveCharts.forEach((el, k) => {
+      const inst = echarts.getInstanceByDom(el);
+      const target = copyCharts[k];
+      if (!inst || !target) return;
+      const img = document.createElement('img');
+      img.src = inst.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#ffffff' });
+      img.alt = this.headingOf(el);
+      target.replaceWith(img);
+    });
+    copy.querySelectorAll<HTMLElement>('button.ra-link').forEach((b) => b.replaceWith(...Array.from(b.childNodes)));
+    copy
+      .querySelectorAll('button, input, select, app-pager, a, .rs__filters, .rs__actions, .ra-modal, .rs__link')
+      .forEach((el) => el.remove());
+    const host = document.createElement('div');
+    host.id = 'vc-print-host';
+    const title = `Result status · ${this.courseLabel()} · Semester ${this.semNo() || 'all'} · Report as on ${stamp(new Date().toISOString())}`;
+    host.innerHTML = `<p style="text-align:center;font-weight:bold;font-size:16px;margin:0 0 4px">${escapeHtml(UNIVERSITY_NAME)}</p><p style="font-size:12px;margin:0 0 8px">${escapeHtml(title)}</p>`;
+    host.appendChild(copy);
+    const style = document.createElement('style');
+    style.textContent = PRINT_CSS;
+    document.head.appendChild(style);
+    document.body.appendChild(host);
+    // The print can open before the chart images are decoded; wait for them and for one screen refresh.
+    await Promise.all(Array.from(host.querySelectorAll('img')).map((img) => img.decode().catch(() => undefined)));
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const cleanup = () => {
+      style.remove();
+      host.remove();
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+    window.print();
+  }
+
+  /** Excel: every table of the panel (paper, college and pass and fail), each under its heading, as an .xls file. */
+  protected exportExcel(): void {
+    const source = this.host.nativeElement;
+    const tables = Array.from(source.querySelectorAll<HTMLTableElement>('table')).filter((t) => !t.closest('.ra-modal'));
+    const sections = tables
+      .map((t) => {
+        const copy = t.cloneNode(true) as HTMLTableElement;
+        copy.querySelectorAll<HTMLElement>('button.ra-link').forEach((b) => b.replaceWith(...Array.from(b.childNodes)));
+        copy.setAttribute('border', '1');
+        return `<h3>${escapeHtml(this.headingOf(t))}</h3>${copy.outerHTML}`;
+      })
+      .join('<br/>');
+    const html =
+      '<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body>' +
+      `<p><b>${escapeHtml(UNIVERSITY_NAME)}</b></p>` +
+      `<p>Result status · ${escapeHtml(this.courseLabel())} · Semester ${escapeHtml(this.semNo() || 'all')}</p>` +
+      sections +
+      '</body></html>';
+    const blob = new Blob(['\uFEFF' + html], { type: 'application/vnd.ms-excel;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `result_status_${(this.semNo() || 'all')}_${new Date().toISOString().slice(0, 10).replace(/-/g, '')}.xls`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 }
