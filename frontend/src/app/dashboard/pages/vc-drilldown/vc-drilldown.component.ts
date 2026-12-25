@@ -127,7 +127,8 @@ export class VcDrilldownComponent implements OnInit {
   private readonly store = inject(DashboardStore);
   private readonly route = inject(ActivatedRoute);
 
-  protected readonly tabs = TABS;
+  /** Result and college panels open from their dashboard cards, not from the tab strip. */
+  protected readonly tabs = TABS.filter((t) => t.id !== 'result' && t.id !== 'college');
   protected readonly tab = signal<VcTab>(readTab(this.route.snapshot.queryParamMap.get('tab')));
   protected readonly years = signal<string[]>([]);
   protected readonly year = signal('');
