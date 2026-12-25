@@ -369,3 +369,64 @@
   overflow: auto;
   flex: 1;
 }
+
+// College code suggestions under the college box (same look as the shared stylesheet)
+/* College code suggestions under the college search box (Evaluation Report and dashboard panel) */
+.college-field {
+  position: relative;
+}
+
+.college-suggest {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 60;
+  width: max(100%, 320px);
+  max-height: 300px;
+  margin: 4px 0 0;
+  padding: 4px 0;
+  overflow-y: auto;
+  list-style: none;
+  background: #fff;
+  border: 1px solid #c3d6e2;
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(15, 30, 50, 0.15);
+}
+
+.college-suggest li {
+  margin: 0;
+  padding: 0;
+}
+
+.college-suggest__item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  background: none;
+  color: #151d58;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible {
+    background: #eef5fb;
+    outline: none;
+  }
+}
+
+.college-suggest__code {
+  flex: 0 0 auto;
+  font-weight: 700;
+}
+
+.college-suggest__name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
