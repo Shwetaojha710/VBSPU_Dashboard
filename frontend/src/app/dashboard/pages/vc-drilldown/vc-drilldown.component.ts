@@ -10,7 +10,7 @@ import { DashboardStore } from '../../data/dashboard-store.service';
 import { VcNodalComponent } from './vc-nodal.component';
 import { VcCollegesComponent } from './vc-colleges.component';
 import { VcRemunerationComponent } from './vc-remuneration.component';
-import { VcResultStatusComponent } from './vc-result-status.component';
+import { ResultAnalysisComponent } from '../../components/result-analysis/result-analysis.component';
 import { VcCollegeStudentsComponent } from './vc-college-students.component';
 import {
   displayDate,
@@ -114,7 +114,7 @@ const TABS: { id: VcTab; label: string; hint: string; icon: string }[] = [
     VcNodalComponent,
     VcCentresComponent,
     VcCollegesComponent,
-    VcResultStatusComponent,
+    ResultAnalysisComponent,
     VcCollegeStudentsComponent
   ],
   templateUrl: './vc-drilldown.component.html',

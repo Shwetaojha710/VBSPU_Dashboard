@@ -37,7 +37,7 @@ const MAX_TRIES = 60;
   selector: 'app-vc-college-students',
   imports: [DatePipe, DecimalPipe, FormsModule, PagerComponent, RouterLink],
   templateUrl: './vc-college-students.component.html',
-  styleUrls: ['./vc-section.scss', './vc-result-status.component.scss'],
+  styleUrls: ['./vc-section.scss', '../../components/result-analysis/result-analysis.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class VcCollegeStudentsComponent implements OnInit {

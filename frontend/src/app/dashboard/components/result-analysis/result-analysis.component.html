@@ -5,14 +5,29 @@
       <p class="section__sub">Paper-wise result, college wise result, and pass and fail for one semester. Pass means at or above the pass line.</p>
     </div>
     <div class="rs__filters">
-      <label class="rs__field">
+      <div class="rs__field rs__field--course">
         <span class="rs__label">Course</span>
-        <select [ngModel]="courseId()" (ngModelChange)="selectCourse($event)">
-          @for (c of courses(); track c.courseId) {
-            <option [ngValue]="c.courseId">{{ c.course }}{{ c.type ? ' (' + c.type + ')' : '' }}</option>
+        <div class="combo">
+          <button type="button" class="combo__button" [attr.aria-expanded]="courseOpen()" aria-haspopup="listbox" (click)="toggleCourse()">
+            <span>{{ courseLabel() }}</span>
+            <span aria-hidden="true">▾</span>
+          </button>
+          @if (courseOpen()) {
+            <div class="combo__panel">
+              <input type="search" class="combo__search" placeholder="Search course" aria-label="Search course" [ngModel]="courseQuery()" (ngModelChange)="courseQuery.set($event)" />
+              <ul class="combo__list" role="listbox">
+                @for (c of courseOptions(); track c.courseId) {
+                  <li role="option" [attr.aria-selected]="c.courseId === courseId()">
+                    <button type="button" class="combo__item" [class.combo__item--on]="c.courseId === courseId()" (click)="pickCourse(c.courseId)">{{ c.course }}{{ c.type ? ' (' + c.type + ')' : '' }}</button>
+                  </li>
+                } @empty {
+                  <li class="combo__empty">No course matches.</li>
+                }
+              </ul>
+            </div>
           }
-        </select>
-      </label>
+        </div>
+      </div>
       <label class="rs__field rs__field--sem">
         <span class="rs__label">Semester</span>
         <select [ngModel]="semNo()" (ngModelChange)="selectSem($event)">
@@ -73,7 +88,7 @@
                 <td><span class="ra__dot" [style.background]="paperColor(i)" aria-hidden="true"></span>{{ p.code }}</td>
                 <td>{{ p.title }}</td>
                 @for (v of paperCells(p); track $index; let b = $index) {
-                  <td class="num"><button type="button" class="ra-link" (click)="openPaperStudents(p, b)">{{ v | number }}</button></td>
+                  <td class="num"><button type="button" class="ra-link" [class.ra-link--low]="b === 1" (click)="openPaperStudents(p, b)">{{ v | number }}</button></td>
                 }
                 <td class="num"><button type="button" class="ra-link" (click)="openPaperStudents(p, 6)">{{ p.total | number }}</button></td>
               </tr>
@@ -277,7 +292,7 @@
                     <td>{{ s.name }}</td>
                     <td>{{ s.collegeCode ?? '-' }}</td>
                     <td>{{ s.collegeName }}</td>
-                    <td class="num">{{ s.marksText || s.marks }}</td>
+                    <td class="num" [class.rs__low]="isBelowPass(s.marks)">{{ s.marksText || s.marks }}</td>
                   </tr>
                 } @empty {
                   <tr><td colspan="7" class="rs__empty">No students.</td></tr>
@@ -308,7 +323,7 @@
                     <td>{{ s.copyCodes }}</td>
                     <td>{{ s.name }}</td>
                     @for (p of ra()?.papers ?? []; track p.code) {
-                      <td class="num">{{ s.papers[p.code] }}</td>
+                      <td class="num" [class.rs__low]="isBelowPass(s.papers[p.code])">{{ s.papers[p.code] }}</td>
                     }
                     <td>{{ s.result }}</td>
                   </tr>
