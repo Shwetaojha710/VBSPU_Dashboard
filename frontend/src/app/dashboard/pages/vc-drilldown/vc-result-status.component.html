@@ -80,6 +80,14 @@
       <div class="ra__chart ra__chart--tall" [appEchart]="aggChartOptions()"></div>
 
       <h4 class="ra__h">College Wise Result</h4>
+      <input
+          type="search"
+          class="rs__search"
+          placeholder="Search college code or name"
+          aria-label="Search college"
+          [ngModel]="raCollegeSearch()"
+          (ngModelChange)="raCollegeSearch.set($event)"
+        />
       <p class="ra__sub">
         Pass: {{ raPass() }} or more marks in every paper. Fail: below {{ raPass() }} or AB / UFM in at least one paper.
         Click a number to see the roll nos.
@@ -108,7 +116,7 @@
                   <td class="num"><button type="button" class="ra-link" (click)="openStudents(c, 'absent')">{{ c.absent | number }}</button></td>
                 </tr>
               } @empty {
-                <tr><td colspan="6" class="rs__empty">No marks entered for this course and semester.</td></tr>
+                <tr><td colspan="6" class="rs__empty">{{ raCollegeSearch() ? 'No college matches.' : 'No marks entered for this course and semester.' }}</td></tr>
               }
               <tr class="ra-total">
                 <td></td>
@@ -121,7 +129,7 @@
             </tbody>
           </table>
         </div>
-        <app-pager [total]="cols.length" [(page)]="raCollegePage" [(pageSize)]="collegePageSize" />
+        <app-pager [total]="raCollegeFiltered().length" [(page)]="raCollegePage" [(pageSize)]="collegePageSize" />
       } @else if (raCollegesLoading()) {
         <p class="rs__empty"><span class="rs__spin" aria-hidden="true"></span>Loading the college wise result.</p>
       }

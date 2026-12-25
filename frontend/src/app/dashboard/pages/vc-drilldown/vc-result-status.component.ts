@@ -2,7 +2,6 @@ import { DecimalPipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
-  ChangeDetectorRef,
   Component,
   computed,
   DestroyRef,
@@ -18,6 +17,7 @@ import type { EChartsOption } from 'echarts';
 import { environment } from '../../../../environments/environment';
 import { EchartDirective } from '../../components/echart/echart.directive';
 import { PagerComponent } from '../../components/pager/pager.component';
+import { printResultDocument, resultPrintHtml } from '../../components/result-print';
 
 interface ResultCourse {
   courseId: number;
@@ -97,24 +97,6 @@ const PAPER_PALETTE = ['#2563eb', '#16a34a', '#f59e0b', '#dc2626', '#7c3aed', '#
 
 const UNIVERSITY_NAME = 'Veer Bahadur Singh Purvanchal University, Jaunpur';
 
-const PRINT_CSS = `
-@page { size: A4 landscape; margin: 10mm; }
-#vc-print-host { display: none; }
-@media print {
-  body > *:not(#vc-print-host) { display: none !important; }
-  html, body { height: auto !important; overflow: visible !important; }
-  #vc-print-host { display: block !important; color: #000; font-family: Arial, Helvetica, sans-serif; }
-  #vc-print-host * { max-height: none !important; overflow: visible !important; }
-  #vc-print-host div, #vc-print-host section, #vc-print-host article { height: auto !important; min-height: 0 !important; }
-  #vc-print-host table { width: 100%; border-collapse: collapse; font-size: 10px; }
-  #vc-print-host img { max-width: 100%; height: auto; page-break-inside: avoid; }
-  #vc-print-host .ra-modal { display: none !important; }
-  #vc-print-host h2, #vc-print-host h3, #vc-print-host h4 { page-break-after: avoid; }
-  #vc-print-host td, #vc-print-host th { border: 1px solid #666; padding: 3px 5px; }
-  #vc-print-host tr { page-break-inside: avoid; }
-  #vc-print-host thead { display: table-header-group; }
-}`;
-
 const fmt = (n: number): string => n.toLocaleString('en-IN');
 
 const stamp = (iso: string): string => {
@@ -140,7 +122,6 @@ const matches = (haystack: string, q: string): boolean => haystack.toLowerCase()
 export class VcResultStatusComponent implements OnInit {
   private readonly http = inject(HttpClient);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-  private readonly cdr = inject(ChangeDetectorRef);
   /** Stops the background check once the panel is closed. */
   private closed = false;
   private raSeq = 0;
@@ -166,9 +147,15 @@ export class VcResultStatusComponent implements OnInit {
   protected readonly raCollegesLoading = signal(false);
   protected readonly raCollegesError = signal('');
   protected readonly collegePageSize = signal(10);
-  protected readonly raCollegePage = linkedSignal({ source: () => this.raColleges(), computation: () => 0 });
+  protected readonly raCollegeSearch = signal('');
+  /** College rows matching the search box (college code or name). */
+  protected readonly raCollegeFiltered = computed(() => {
+    const q = this.raCollegeSearch().trim();
+    return (this.raColleges() ?? []).filter((c) => !q || matches(`${c.collegeCode ?? ''} ${c.collegeName}`, q));
+  });
+  protected readonly raCollegePage = linkedSignal({ source: () => this.raCollegeFiltered(), computation: () => 0 });
   protected readonly raCollegePageRows = computed(() => {
-    const rows = this.raColleges() ?? [];
+    const rows = this.raCollegeFiltered();
     const size = this.collegePageSize();
     const start = this.raCollegePage() * size;
     return rows.slice(start, start + size);
@@ -211,7 +198,7 @@ export class VcResultStatusComponent implements OnInit {
   });
 
   protected readonly raCollegeTotals = computed(() => {
-    const rows = this.raColleges() ?? [];
+    const rows = this.raCollegeFiltered();
     const sum = (f: (r: RaCollege) => number) => rows.reduce((t, r) => t + f(r), 0);
     return {
       students: sum((r) => r.students),
@@ -523,20 +510,6 @@ export class VcResultStatusComponent implements OnInit {
       });
   }
 
-  /** Shows every row of the paged college table, for the printed copy. Returns the function that puts the page back. */
-  private showAllRowsForPrint(): () => void {
-    const savedPage = this.raCollegePage();
-    const savedSize = this.collegePageSize();
-    this.raCollegePage.set(0);
-    this.collegePageSize.set(1000000);
-    this.cdr.detectChanges();
-    return () => {
-      this.raCollegePage.set(savedPage);
-      this.collegePageSize.set(savedSize);
-      this.cdr.detectChanges();
-    };
-  }
-
   /** Heading of a table or chart: the nearest heading above it in its card. */
   private headingOf(el: HTMLElement): string {
     let n = el.previousElementSibling;
@@ -547,47 +520,30 @@ export class VcResultStatusComponent implements OnInit {
     return el.closest('.rs, .ra')?.querySelector('h2, h3')?.textContent?.trim() ?? '';
   }
 
-  /** Print: the panel as it is on screen (cards, charts, tables, every row), without buttons, filters and inputs. */
+  /** Print: the Result Analysis laid out like the portal's PDF (paper table and chart, aggregate, college wise result). */
   protected async print(): Promise<void> {
+    const a = this.ra();
+    if (!a) return;
     const echarts = await import('echarts');
-    const restore = this.showAllRowsForPrint();
-    const source = this.host.nativeElement;
-    const copy = source.cloneNode(true) as HTMLElement;
-    restore();
-    const liveCharts = Array.from(source.querySelectorAll<HTMLElement>('.ra__chart'));
-    const copyCharts = Array.from(copy.querySelectorAll<HTMLElement>('.ra__chart'));
-    liveCharts.forEach((el, k) => {
-      const inst = echarts.getInstanceByDom(el);
-      const target = copyCharts[k];
-      if (!inst || !target) return;
-      const img = document.createElement('img');
-      img.src = inst.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#ffffff' });
-      img.alt = this.headingOf(el);
-      target.replaceWith(img);
-    });
-    copy.querySelectorAll<HTMLElement>('button.ra-link').forEach((b) => b.replaceWith(...Array.from(b.childNodes)));
-    copy
-      .querySelectorAll('button, input, select, app-pager, a, .rs__filters, .rs__actions, .ra-modal, .rs__link')
-      .forEach((el) => el.remove());
-    const host = document.createElement('div');
-    host.id = 'vc-print-host';
-    const title = `Result status · ${this.courseLabel()} · Semester ${this.semNo() || 'all'} · Report as on ${stamp(new Date().toISOString())}`;
-    host.innerHTML = `<p style="text-align:center;font-weight:bold;font-size:16px;margin:0 0 4px">${escapeHtml(UNIVERSITY_NAME)}</p><p style="font-size:12px;margin:0 0 8px">${escapeHtml(title)}</p>`;
-    host.appendChild(copy);
-    const style = document.createElement('style');
-    style.textContent = PRINT_CSS;
-    document.head.appendChild(style);
-    document.body.appendChild(host);
-    // The print can open before the chart images are decoded; wait for them and for one screen refresh.
-    await Promise.all(Array.from(host.querySelectorAll('img')).map((img) => img.decode().catch(() => undefined)));
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    const cleanup = () => {
-      style.remove();
-      host.remove();
-      window.removeEventListener('afterprint', cleanup);
+    const chartUrl = (index: number): string => {
+      const el = Array.from(this.host.nativeElement.querySelectorAll<HTMLElement>('.ra__chart'))[index];
+      const inst = el ? echarts.getInstanceByDom(el) : undefined;
+      return inst ? inst.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#ffffff' }) : '';
     };
-    window.addEventListener('afterprint', cleanup);
-    window.print();
+    printResultDocument(
+      resultPrintHtml({
+        courseLabel: this.courseLabel(),
+        semNo: a.semNo,
+        loadedAt: a.loadedAt,
+        papers: a.papers.map((p) => ({ code: p.code, title: p.title, absent: p.absent, bands: p.bands, total: p.total })),
+        paperLabels: this.paperLabels(),
+        aggregate: { absent: a.aggregate.absent, bands: a.aggregate.bands, total: a.aggregate.total },
+        aggLabels: this.aggLabels(),
+        colleges: this.raCollegeFiltered(),
+        paperChartUrl: chartUrl(0),
+        aggChartUrl: chartUrl(1),
+      }),
+    );
   }
 
   /** Excel: every table of the panel (paper, college and pass and fail), each under its heading, as an .xls file. */
