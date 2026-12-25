@@ -17,7 +17,7 @@ import type { EChartsOption } from 'echarts';
 import { environment } from '../../../../environments/environment';
 import { EchartDirective } from '../../components/echart/echart.directive';
 import { PagerComponent } from '../../components/pager/pager.component';
-import { printResultDocument, resultPrintHtml } from '../../components/result-print';
+import { printResultDocument, renderChartForPrint, resultPrintHtml, type RenderSize } from '../../components/result-print';
 
 interface ResultCourse {
   courseId: number;
@@ -525,22 +525,23 @@ export class VcResultStatusComponent implements OnInit {
     const a = this.ra();
     if (!a) return;
     const echarts = await import('echarts');
-    const chartUrl = (index: number): string => {
+    const chartUrl = (index: number, size?: RenderSize): string => {
       const el = Array.from(this.host.nativeElement.querySelectorAll<HTMLElement>('.ra__chart'))[index];
       const inst = el ? echarts.getInstanceByDom(el) : undefined;
-      return inst ? inst.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#ffffff' }) : '';
+      return inst ? renderChartForPrint(echarts, inst, size) : '';
     };
     printResultDocument(
       resultPrintHtml({
         courseLabel: this.courseLabel(),
         semNo: a.semNo,
         loadedAt: a.loadedAt,
-        papers: a.papers.map((p) => ({ code: p.code, title: p.title, absent: p.absent, bands: p.bands, total: p.total })),
+        papers: a.papers.map((p, i) => ({ code: p.code, title: p.title, absent: p.absent, bands: p.bands, total: p.total, color: PAPER_PALETTE[i % PAPER_PALETTE.length] })),
         paperLabels: this.paperLabels(),
         aggregate: { absent: a.aggregate.absent, bands: a.aggregate.bands, total: a.aggregate.total },
         aggLabels: this.aggLabels(),
         colleges: this.raCollegeFiltered(),
-        paperChartUrl: chartUrl(0),
+        passFail: { label: `${this.courseLabel()} · ${this.cardScope()}`, totals: this.totals(), rows: this.rows() },
+        paperChartUrl: chartUrl(0, { width: 620, height: 460, legend: false }),
         aggChartUrl: chartUrl(1),
       }),
     );
