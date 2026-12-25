@@ -83,4 +83,86 @@ const getAnalysis = (courseId, semNo, fresh = false) => {
   });
 };
 
-module.exports = { listCourses, listSemesters, getAnalysis };
+/** Every course and semester that has marks (SELECT only). */
+const listCombos = () =>
+  remember('combos', async () => {
+    const pool = await getPool2();
+    const result = await pool.request().query(`
+      SELECT DISTINCT COURSEID AS CourseId, LTRIM(RTRIM(CAST(SEMNO AS NVARCHAR(20)))) AS SemNo
+      FROM STUDENT_MARKS WITH (NOLOCK)
+      WHERE COURSEID IS NOT NULL AND ISNULL(LTRIM(RTRIM(CAST(SEMNO AS NVARCHAR(20)))), '') <> ''
+      ORDER BY 1, 2`);
+    return result.recordset.map((r) => ({ courseId: Number(r.CourseId), semNo: String(r.SemNo) }));
+  });
+
+/** Only the student aggregate of one course and semester (procedure action 4). */
+const aggregateOf = (courseId, semNo) =>
+  remember(`aggregate|${courseId}|${semNo}`, async () => {
+    const rows = await runAction(4, courseId, semNo);
+    const agg = rows[0] ?? {};
+    return {
+      absent: num(agg.AbsentUfm),
+      pending: num(agg.Pending),
+      bands: [num(agg.B0To40), num(agg.B40To50), num(agg.B50To60), num(agg.B60To75), num(agg.B75Above)],
+      total: num(agg.TotalStudents),
+    };
+  });
+
+// One summary of every course and semester, built in the background. It takes a long time on the
+// first run, so requests wait a short while and then get "building" with the progress so far.
+const summary = { data: null, at: 0, building: false, promise: null, done: 0, total: 0 };
+
+const buildSummary = async () => {
+  const combos = await listCombos();
+  const courses = await listCourses();
+  const byId = new Map(courses.map((c) => [c.courseId, c]));
+  summary.total = combos.length;
+  summary.done = 0;
+  const rows = [];
+  // One at a time: the database is shared with other university systems.
+  for (const { courseId, semNo } of combos) {
+    const agg = await aggregateOf(courseId, semNo);
+    // Pass = at or above the pass line: every band from the pass line up.
+    const pass = agg.bands[1] + agg.bands[2] + agg.bands[3] + agg.bands[4];
+    const course = byId.get(courseId);
+    rows.push({
+      courseId,
+      course: course?.course ?? `Course ${courseId}`,
+      type: course?.type ?? '',
+      semNo,
+      total: agg.total,
+      pass,
+      fail: agg.bands[0],
+      absent: agg.absent,
+      pending: agg.pending,
+      passPct: agg.total ? Math.round((pass / agg.total) * 1000) / 10 : null,
+    });
+    summary.done += 1;
+  }
+  rows.sort((a, b) => a.course.localeCompare(b.course) || a.semNo.localeCompare(b.semNo, undefined, { numeric: true }));
+  return { loadedAt: new Date().toISOString(), rows };
+};
+
+// The summary takes a long time to build, so it is kept for hours, not minutes.
+const SUMMARY_TTL_MS = 6 * 60 * 60 * 1000;
+
+const getSummary = (fresh = false) => {
+  if (summary.data && !fresh && Date.now() - summary.at < SUMMARY_TTL_MS) return Promise.resolve(summary.data);
+  if (!summary.building) {
+    summary.building = true;
+    summary.promise = buildSummary()
+      .then((data) => {
+        summary.data = data;
+        summary.at = Date.now();
+        return data;
+      })
+      .finally(() => {
+        summary.building = false;
+      });
+  }
+  return summary.promise;
+};
+
+const getSummaryProgress = () => ({ building: summary.building, done: summary.done, total: summary.total });
+
+module.exports = { listCourses, listSemesters, getAnalysis, getSummary, getSummaryProgress };

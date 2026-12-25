@@ -70,7 +70,8 @@ interface VcSummary {
 
 interface Kpi {
   label: string;
-  value: number;
+  /** null shows a dash when the number is not known. */
+  value: number | null;
   hint: string;
   tone: 'blue' | 'green' | 'amber' | 'red' | 'violet';
   link?: string;
@@ -136,6 +137,8 @@ export class VcDrilldownComponent implements OnInit {
   protected readonly trendMode = signal<'cumulative' | 'daily'>('cumulative');
   /** Top 10 exam centres for today's (or the latest) exam date — feeds the Major exam centres tile. */
   protected readonly topCentres = signal<TopCentreReport | null>(null);
+  /** Courses that have marks, for the Result status tile. */
+  protected readonly resultCourses = signal<number | null>(null);
 
   protected readonly course = signal<string | null>(null);
   protected readonly subject = signal<string | null>(null);
@@ -163,11 +166,11 @@ export class VcDrilldownComponent implements OnInit {
         link: '/student-academic'
       },
       {
-        label: 'Affiliated colleges',
-        value: live?.stats.affiliatedColleges ?? 0,
-        hint: `${live?.stats.collegeDistricts ?? 0} districts`,
+        label: 'Result status',
+        value: this.resultCourses(),
+        hint: 'courses · pass and fail',
         tone: 'violet',
-        link: '/affiliation-colleges'
+        link: '/evaluation-report?tab=result'
       },
       { label: 'Copies coded', value: coded, hint: 'barcode lots', tone: 'blue', link: '/copy-scan-status' },
       {
@@ -185,11 +188,11 @@ export class VcDrilldownComponent implements OnInit {
         link: '/copy-scan-status'
       },
       {
-        label: 'Pending with evaluator',
-        value: Math.max(allotted - received, 0),
-        hint: 'allotted, not received',
+        label: 'College wise students',
+        value: null,
+        hint: 'students at exam centre',
         tone: 'amber',
-        link: '/copy-scan-status'
+        link: '/evaluation-report?tab=college'
       },
       {
         label: 'Major exam centres',
@@ -345,6 +348,9 @@ export class VcDrilldownComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadTopCentres();
+    this.http
+      .get<{ courses: unknown[] }>(`${environment.apiUrl}/dashboard/result-analysis`)
+      .subscribe({ next: (res) => this.resultCourses.set(res.courses.length), error: () => this.resultCourses.set(null) });
     this.http
       .get<{ years: string[]; defaultYear: string }>(`${environment.apiUrl}/dashboard/copy-scan-status/filters`)
       .subscribe({

@@ -33,13 +33,13 @@
       @if (k.tab) {
         <button type="button" class="kpi kpi--button kpi--{{ k.tone }}" (click)="setTab(k.tab)">
           <span class="kpi__label">{{ k.label }}</span>
-          <strong class="kpi__value">{{ k.value | number }}</strong>
+          <strong class="kpi__value">{{ k.value === null ? '—' : (k.value | number) }}</strong>
           <span class="kpi__hint">{{ k.hint }}</span>
         </button>
       } @else {
         <a class="kpi kpi--{{ k.tone }}" [routerLink]="k.link">
           <span class="kpi__label">{{ k.label }}</span>
-          <strong class="kpi__value">{{ k.value | number }}</strong>
+          <strong class="kpi__value">{{ k.value === null ? '—' : (k.value | number) }}</strong>
           <span class="kpi__hint">{{ k.hint }}</span>
         </a>
       }

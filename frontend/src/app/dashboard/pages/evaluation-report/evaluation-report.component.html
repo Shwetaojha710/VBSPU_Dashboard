@@ -17,12 +17,6 @@
         } @else {
           How many copies are coded, flap scanned, allotted, checked and award scanned, by exam date and exam centre.
         }
-        @if (data(); as report) {
-          <span class="page__asof">Data as on {{ report.loadedAt | date: 'dd-MM-yyyy HH:mm' }}</span>
-        }
-        @if (updating()) {
-          <span class="page__asof">Updating live counts…</span>
-        }
       </p>
     </div>
     <div class="toolbar">
@@ -343,7 +337,94 @@
         @if (raError()) {
           <p class="page__error" role="alert">{{ raError() }}</p>
         }
+        <section class="pf">
+          <div class="pf__head">
+            <div>
+              <h3 class="card__title">Pass and fail</h3>
+              <p class="card__sub">{{ raCourseLabel() }}. Pass means at or above the pass line; fail means below it.</p>
+            </div>
+          </div>
+          @if (raSummary()) {
+            @if (raSummaryForCourse().length) {
+              <div class="pf-stats">
+                <article class="pf-stat">
+                  <span class="pf-stat__label">Total students</span>
+                  <strong class="pf-stat__value">{{ raSummaryTotals().total | number }}</strong>
+                </article>
+                <article class="pf-stat pf-stat--pass">
+                  <span class="pf-stat__label">Pass</span>
+                  <strong class="pf-stat__value">{{ raSummaryTotals().pass | number }}</strong>
+                  <small class="pf-stat__note">{{ passPctText(raSummaryTotals().passPct) }} of students</small>
+                </article>
+                <article class="pf-stat pf-stat--fail">
+                  <span class="pf-stat__label">Fail</span>
+                  <strong class="pf-stat__value">{{ raSummaryTotals().fail | number }}</strong>
+                  <small class="pf-stat__note">below the pass line</small>
+                </article>
+                <article class="pf-stat">
+                  <span class="pf-stat__label">Absent / UFM</span>
+                  <strong class="pf-stat__value">{{ raSummaryTotals().absent | number }}</strong>
+                  <small class="pf-stat__note">{{ raSummaryTotals().pending | number }} with no marks yet</small>
+                </article>
+              </div>
+              <div class="table-wrap">
+                <table class="table table--ra">
+                  <thead>
+                    <tr>
+                      <th scope="col">Semester</th>
+                      <th scope="col" class="num">Total students</th>
+                      <th scope="col" class="num">Pass</th>
+                      <th scope="col" class="num">Fail</th>
+                      <th scope="col" class="num">Absent / UFM</th>
+                      <th scope="col" class="num">No marks yet</th>
+                      <th scope="col" class="num">Pass %</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (r of raSummaryForCourse(); track r.semNo) {
+                      <tr>
+                        <td>Semester {{ r.semNo }}</td>
+                        <td class="num">{{ r.total | number }}</td>
+                        <td class="num pf-pass">{{ r.pass | number }}</td>
+                        <td class="num pf-fail">{{ r.fail | number }}</td>
+                        <td class="num">{{ r.absent | number }}</td>
+                        <td class="num">{{ r.pending | number }}</td>
+                        <td class="num">
+                          <span class="pf-bar-cell">
+                            <span class="pf-bar" aria-hidden="true"><i [style.width.%]="r.passPct ?? 0"></i></span>
+                            {{ passPctText(r.passPct) }}
+                          </span>
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            } @else {
+              <p class="empty">No marks have been entered for this course yet.</p>
+            }
+          } @else {
+            <div class="ra-summary-action">
+              <button type="button" class="btn btn--primary" (click)="loadRaSummary()" [disabled]="raSummaryBuilding()">
+                Load pass and fail table
+              </button>
+              @if (raSummaryBuilding()) {
+                <p class="empty ra-loading">
+                  <span class="loader__spin" aria-hidden="true"></span>
+                  Building: {{ raSummaryProgress().done }} of {{ raSummaryProgress().total }} course and semester combinations.
+                  The first load can take a long time. Later loads use a saved copy.
+                </p>
+              }
+              @if (raSummaryError()) {
+                <p class="page__error" role="alert">{{ raSummaryError() }}</p>
+              }
+            </div>
+          }
+        </section>
+
         @if (ra(); as a) {
+          <h3 class="card__title">Paper-wise result</h3>
+          <p class="card__sub">Students in each marks range, for every paper. Absent / UFM means no numeric marks were entered.</p>
           <div class="table-wrap">
             <table class="table table--ra">
               <thead>
@@ -373,10 +454,10 @@
             </table>
           </div>
 
-          <h3 class="card__title">Result analysis by paper</h3>
+          <h3 class="card__title">Students in each range, by paper</h3>
           <div class="chart chart--tall" [appEchart]="raPaperChartOptions()"></div>
 
-          <h3 class="card__title">Student count vs total aggregate percentage</h3>
+          <h3 class="card__title">Overall: students by percentage range</h3>
           <p class="card__sub">
             {{ a.aggregate.total | number }} students counted. {{ a.aggregate.pending | number }} have no marks yet and are not in the total.
           </p>
@@ -386,6 +467,7 @@
         } @else if (!raError()) {
           <p class="empty">Choose a course and semester to see the result analysis.</p>
         }
+
       </article>
     }
 
