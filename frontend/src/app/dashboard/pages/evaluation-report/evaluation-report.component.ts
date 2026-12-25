@@ -10,6 +10,7 @@ import { IconComponent } from '../../components/icon/icon.component';
 import { PagerComponent } from '../../components/pager/pager.component';
 import { printResultDocument, renderChartForPrint, resultPrintHtml, type RenderSize, type ResultPrintData } from '../../components/result-print';
 import type { IconName } from '../../dashboard.models';
+import { ResultAnalysisComponent } from '../../components/result-analysis/result-analysis.component';
 
 type ChartType = 'bar' | 'column';
 type CampusType = 'campus' | 'college' | 'unmapped';
@@ -457,7 +458,7 @@ const CAMPUS_OPTIONS: { value: CampusMode; label: string }[] = [
 /** Evaluation Report — copy status, results, college students, centre reporting and copies received (read-only). */
 @Component({
   selector: 'app-evaluation-report',
-  imports: [RouterLink, FormsModule, DecimalPipe, DatePipe, EchartDirective, PagerComponent, IconComponent],
+  imports: [RouterLink, FormsModule, DecimalPipe, DatePipe, EchartDirective, PagerComponent, IconComponent, ResultAnalysisComponent],
   templateUrl: './evaluation-report.component.html',
   styleUrl: './evaluation-report.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -567,11 +568,6 @@ export class EvaluationReportComponent implements OnInit {
   /** Opening the Result Status tab loads the course list once. */
   protected selectTab(key: TabKey): void {
     this.activeTab.set(key);
-    if (key === 'result') {
-      if (!this.raCourses().length && !this.raLoading()) this.loadRaCourses();
-      // The course-wise pass and fail table loads by itself when the tab opens.
-      if (!this.raSummary() && !this.raSummaryBuilding()) this.loadRaSummary();
-    }
   }
 
   private raUrl(params: Record<string, string>): string {

@@ -6,6 +6,7 @@ import {
   computed,
   DestroyRef,
   ElementRef,
+  HostListener,
   inject,
   linkedSignal,
   OnInit,
@@ -14,9 +15,9 @@ import {
 import { FormsModule } from '@angular/forms';
 import type { EChartsOption } from 'echarts';
 import { environment } from '../../../../environments/environment';
-import { EchartDirective } from '../../components/echart/echart.directive';
-import { PagerComponent } from '../../components/pager/pager.component';
-import { printResultDocument, renderChartForPrint, resultPrintHtml, type RenderSize, type ResultPrintData } from '../../components/result-print';
+import { EchartDirective } from '../echart/echart.directive';
+import { PagerComponent } from '../pager/pager.component';
+import { printResultDocument, renderChartForPrint, resultPrintHtml, type RenderSize, type ResultPrintData } from '../result-print';
 
 interface ResultCourse {
   courseId: number;
@@ -112,13 +113,13 @@ const matches = (haystack: string, q: string): boolean => haystack.toLowerCase()
 
 /** VC dashboard panel: the Result Analysis of the Evaluation Report, with its college table, print and Excel. */
 @Component({
-  selector: 'app-vc-result-status',
+  selector: 'app-result-analysis',
   imports: [DecimalPipe, FormsModule, EchartDirective, PagerComponent],
-  templateUrl: './vc-result-status.component.html',
-  styleUrls: ['./vc-section.scss', './vc-result-status.component.scss'],
+  templateUrl: './result-analysis.component.html',
+  styleUrls: ['../../pages/vc-drilldown/vc-section.scss', './result-analysis.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class VcResultStatusComponent implements OnInit {
+export class ResultAnalysisComponent implements OnInit {
   private readonly http = inject(HttpClient);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   /** Stops the background check once the panel is closed. */
@@ -146,6 +147,38 @@ export class VcResultStatusComponent implements OnInit {
   protected readonly raCollegesLoading = signal(false);
   protected readonly raCollegesError = signal('');
   protected readonly collegePageSize = signal(10);
+  /** The course box: a button that opens a list with a search inside it, as on the Evaluation Report. */
+  protected readonly courseOpen = signal(false);
+  protected readonly courseQuery = signal('');
+  protected readonly courseOptions = computed(() => {
+    const q = this.courseQuery().trim();
+    const selected = this.courseId();
+    return this.courses().filter((c) => c.courseId === selected || !q || matches(`${c.course} ${c.type}`, q));
+  });
+
+  protected toggleCourse(): void {
+    this.courseOpen.update((open) => !open);
+  }
+
+  protected pickCourse(courseId: number): void {
+    this.courseOpen.set(false);
+    this.courseQuery.set('');
+    this.selectCourse(courseId);
+  }
+
+  /** Clicking anywhere outside the course list closes it. */
+  @HostListener('document:click', ['$event'])
+  protected onDocumentClick(event: Event): void {
+    if (this.courseOpen() && !this.host.nativeElement.contains(event.target as Node)) {
+      this.courseOpen.set(false);
+    }
+  }
+
+  /** Marks below the course's pass line (25 for B. A. semester 3, 27 where the pass line is 27) show in red. */
+  protected isBelowPass(value: unknown): boolean {
+    return typeof value === 'number' && value < this.raPass();
+  }
+
   protected readonly raCollegeSearch = signal('');
   /** College rows matching the search box (college code or name). */
   protected readonly raCollegeFiltered = computed(() => {
@@ -578,7 +611,7 @@ export class VcResultStatusComponent implements OnInit {
   protected async downloadPdf(): Promise<void> {
     const d = await this.resultPrintData();
     if (!d) return;
-    const { saveResultPdf } = await import('../../components/result-pdf');
+    const { saveResultPdf } = await import('../result-pdf');
     saveResultPdf(d);
   }
 
