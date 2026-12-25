@@ -524,7 +524,11 @@ export class EvaluationReportComponent implements OnInit {
   /** Opening the Result Status tab loads the course list once. */
   protected selectTab(key: TabKey): void {
     this.activeTab.set(key);
-    if (key === 'result' && !this.raCourses().length && !this.raLoading()) this.loadRaCourses();
+    if (key === 'result') {
+      if (!this.raCourses().length && !this.raLoading()) this.loadRaCourses();
+      // The course-wise pass and fail table loads by itself when the tab opens.
+      if (!this.raSummary() && !this.raSummaryBuilding()) this.loadRaSummary();
+    }
   }
 
   private raUrl(params: Record<string, string>): string {
