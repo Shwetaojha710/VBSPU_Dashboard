@@ -609,6 +609,93 @@
   color: var(--color-text-secondary);
 }
 
+// Pass and fail for the selected course.
+.pf {
+  display: grid;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.pf-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+.pf-stat {
+  display: grid;
+  gap: 4px;
+  padding: 12px 16px;
+  border: 1px solid var(--color-border-panel);
+  border-left: 4px solid #174999;
+  border-radius: var(--radius-panel-lg);
+  background: #fff;
+
+  &--pass {
+    border-left-color: #16a34a;
+  }
+
+  &--fail {
+    border-left-color: #dc2626;
+  }
+}
+
+.pf-stat__label {
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.pf-stat__value {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-primary);
+}
+
+.pf-stat__note {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.pf-pass {
+  color: #15803d;
+  font-weight: 600;
+}
+
+.pf-fail {
+  color: #b42318;
+  font-weight: 600;
+}
+
+.pf-bar-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.pf-bar {
+  display: inline-block;
+  width: 90px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-ring-track);
+  overflow: hidden;
+
+  i {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: #16a34a;
+  }
+}
+
+.ra-summary-action {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  margin-top: 8px;
+}
+
 // Colour dot for each paper, matching its line in the chart.
 .paper-dot {
   display: inline-block;

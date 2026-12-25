@@ -2,7 +2,7 @@ import { DatePipe, DecimalPipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, ElementRef, HostListener, inject, linkedSignal, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import type { EChartsOption } from 'echarts';
 import { environment } from '../../../../environments/environment';
 import { EchartDirective } from '../../components/echart/echart.directive';
@@ -141,6 +141,25 @@ interface Kpi {
   pct: number | null;
   tone: string;
   note: string;
+}
+
+/** One course and semester: students who passed, failed, were absent, and have no marks yet. */
+interface RaSummaryRow {
+  courseId: number;
+  course: string;
+  type: string;
+  semNo: string;
+  total: number;
+  pass: number;
+  fail: number;
+  absent: number;
+  pending: number;
+  passPct: number | null;
+}
+
+interface RaSummaryResponse {
+  loadedAt: string;
+  rows: RaSummaryRow[];
 }
 
 interface RaCourse {
@@ -403,6 +422,7 @@ const CAMPUS_OPTIONS: { value: CampusMode; label: string }[] = [
 })
 export class EvaluationReportComponent implements OnInit {
   private readonly http = inject(HttpClient);
+  private readonly route = inject(ActivatedRoute);
 
   protected readonly data = signal<ReportResponse | null>(null);
   protected readonly loading = signal(true);
@@ -589,6 +609,63 @@ export class EvaluationReportComponent implements OnInit {
     const p = Math.round((this.ra()?.aggregate.minPct ?? 40) * 10) / 10;
     return ['Absent / UFM', `0 – ${p}%`, `${p} – 50%`, '50 – 60%', '60 – 75%', '75 & above'];
   });
+
+  // ---------- Course-wise pass and fail, from the student aggregate of every course and semester ----------
+
+  protected readonly raSummary = signal<RaSummaryRow[] | null>(null);
+  protected readonly raSummaryBuilding = signal(false);
+  protected readonly raSummaryProgress = signal({ done: 0, total: 0 });
+  protected readonly raSummaryError = signal('');
+
+  /** Rows of the course selected above, one per semester. */
+  protected readonly raSummaryForCourse = computed(() => {
+    const id = this.raCourseId();
+    return (this.raSummary() ?? []).filter((r) => r.courseId === id);
+  });
+
+  protected readonly raSummaryTotals = computed(() => {
+    const rows = this.raSummaryForCourse();
+    const sum = (f: (r: RaSummaryRow) => number) => rows.reduce((t, r) => t + f(r), 0);
+    const total = sum((r) => r.total);
+    const pass = sum((r) => r.pass);
+    return {
+      total,
+      pass,
+      fail: sum((r) => r.fail),
+      absent: sum((r) => r.absent),
+      pending: sum((r) => r.pending),
+      passPct: total ? Math.round((pass / total) * 1000) / 10 : null,
+    };
+  });
+
+  protected passPctText(p: number | null): string {
+    return p === null ? '—' : `${p.toFixed(1)}%`;
+  }
+
+  /** The first load builds the table in the background; the page checks back until it is ready. */
+  protected loadRaSummary(fresh = false): void {
+    this.raSummaryBuilding.set(true);
+    this.raSummaryError.set('');
+    const url = `${environment.apiUrl}/dashboard/result-analysis/summary${fresh ? '?fresh=1' : ''}`;
+    this.http
+      .get<RaSummaryResponse & { building?: boolean; done?: number; total?: number }>(url, { observe: 'response' })
+      .subscribe({
+        next: (res) => {
+          const body = res.body;
+          if (res.status === 202 || !body?.rows) {
+            this.raSummaryProgress.set({ done: body?.done ?? 0, total: body?.total ?? 0 });
+            setTimeout(() => this.loadRaSummary(), 4000);
+            return;
+          }
+          this.raSummary.set(body.rows);
+          this.raSummaryBuilding.set(false);
+        },
+        error: () => {
+          this.raSummaryBuilding.set(false);
+          this.raSummaryError.set('Course-wise table is not available right now. Please try again.');
+        },
+      });
+  }
 
   protected raSubtitle(): string {
     const a = this.ra();
@@ -1569,6 +1646,10 @@ export class EvaluationReportComponent implements OnInit {
 
   ngOnInit(): void {
     this.load();
+    // Dashboard tiles link here with ?tab=result or ?tab=college to open that tab.
+    const tab = this.route.snapshot.queryParamMap.get('tab');
+    const tabs: TabKey[] = ['evaluation', 'result', 'college', 'centres', 'copies'];
+    if (tab && (tabs as string[]).includes(tab)) this.selectTab(tab as TabKey);
   }
 
   protected load(fresh = false): void {

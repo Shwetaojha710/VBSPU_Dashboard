@@ -557,9 +557,28 @@ const getResultAnalysis = async (req, res, next) => {
   }
 };
 
+/** Course-wise pass and fail for every course and semester. Waits briefly, then reports progress while building. */
+const RESULT_SUMMARY_WAIT_MS = 15000;
+const getResultSummary = async (req, res, next) => {
+  try {
+    const pending = Promise.resolve().then(() => resultAnalysisService.getSummary(req.query.fresh === '1'));
+    pending.catch((err) => console.error('Result summary failed:', err.message));
+    const timeout = new Promise((resolve) => setTimeout(() => resolve(null), RESULT_SUMMARY_WAIT_MS));
+    const data = await Promise.race([pending, timeout]);
+    if (!data) {
+      res.status(202).json({ building: true, ...resultAnalysisService.getSummaryProgress() });
+      return;
+    }
+    res.status(200).json(data);
+  } catch (err) {
+    next(err);
+  }
+};
+
 module.exports = {
   getEvaluationReport,
   getResultAnalysis,
+  getResultSummary,
   getNodalCentreCopyCountFilters,
   getNodalCentreCopyCount,
   getExaminerSubjectCopyFilters,

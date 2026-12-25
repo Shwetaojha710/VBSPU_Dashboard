@@ -1,0 +1,155 @@
+.rs__field {
+  display: grid;
+  gap: 4px;
+  min-width: 260px;
+}
+
+.rs__label {
+  font-size: 12px;
+  color: #627486;
+}
+
+.rs__field select {
+  padding: 8px 10px;
+  border: 1px solid #c3d6e2;
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+  font-size: 13px;
+}
+
+.rs__stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.rs__stat {
+  display: grid;
+  gap: 4px;
+  padding: 12px 16px;
+  border: 1px solid #c3d6e2;
+  border-left: 4px solid #174999;
+  border-radius: 8px;
+  background: #fff;
+
+  &--pass {
+    border-left-color: #16a34a;
+  }
+
+  &--fail {
+    border-left-color: #dc2626;
+  }
+}
+
+.rs__stat-label {
+  font-size: 13px;
+  color: #627486;
+}
+
+.rs__stat-value {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  color: #151d58;
+}
+
+.rs__stat-note {
+  font-size: 12px;
+  color: #627486;
+}
+
+.rs__table-wrap {
+  overflow-x: auto;
+  border: 1px solid #c3d6e2;
+  border-radius: 8px;
+}
+
+.rs__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+
+  th {
+    padding: 9px 10px;
+    background: #1f4b7a;
+    color: #fff;
+    font-size: 12px;
+    text-align: left;
+  }
+
+  td {
+    padding: 9px 10px;
+    border-bottom: 1px solid #e2eaf0;
+  }
+
+  .num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.rs__pass {
+  color: #15803d;
+  font-weight: 600;
+}
+
+.rs__fail {
+  color: #b42318;
+  font-weight: 600;
+}
+
+.rs__bar-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.rs__bar {
+  display: inline-block;
+  width: 90px;
+  height: 6px;
+  border-radius: 999px;
+  background: #eeeeee;
+  overflow: hidden;
+
+  i {
+    display: block;
+    height: 100%;
+    background: #16a34a;
+  }
+}
+
+.rs__empty {
+  margin: 12px 0;
+  font-size: 14px;
+  color: #627486;
+}
+
+.rs__building {
+  padding: 8px 0;
+}
+
+.rs__spin {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 8px;
+  border: 2px solid #d0d5dd;
+  border-top-color: #1f4b7a;
+  border-radius: 50%;
+  vertical-align: middle;
+  animation: rs-spin 0.7s linear infinite;
+}
+
+@keyframes rs-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.rs__error {
+  color: #b42318;
+  font-size: 13px;
+}
