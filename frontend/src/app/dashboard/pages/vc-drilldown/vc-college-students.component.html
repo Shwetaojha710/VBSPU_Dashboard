@@ -9,6 +9,7 @@
         }
       </p>
     </div>
+    <a class="rs__link" routerLink="/evaluation-report" [queryParams]="{ tab: 'college' }">Full report →</a>
   </header>
 
   @if (report()) {
@@ -25,8 +26,8 @@
       </article>
       <article class="rs__stat">
         <span class="rs__stat-label">Campus</span>
-        <strong class="rs__stat-value">{{ stats().campusStudents | number }}</strong>
-        <small class="rs__stat-note">campus students</small>
+        <strong class="rs__stat-value">{{ stats().campusColleges | number }}</strong>
+        <small class="rs__stat-note">{{ stats().campusStudents | number }} students</small>
       </article>
       <article class="rs__stat">
         <span class="rs__stat-label">Exam centres</span>

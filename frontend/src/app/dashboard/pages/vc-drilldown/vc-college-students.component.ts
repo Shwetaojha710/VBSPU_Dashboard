@@ -2,6 +2,7 @@ import { DatePipe, DecimalPipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, linkedSignal, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { environment } from '../../../../environments/environment';
 import { PagerComponent } from '../../components/pager/pager.component';
 
@@ -34,7 +35,7 @@ const MAX_TRIES = 60;
 /** VC dashboard panel: students of every college, grouped by the exam centre they sit in. */
 @Component({
   selector: 'app-vc-college-students',
-  imports: [DatePipe, DecimalPipe, FormsModule, PagerComponent],
+  imports: [DatePipe, DecimalPipe, FormsModule, PagerComponent, RouterLink],
   templateUrl: './vc-college-students.component.html',
   styleUrls: ['./vc-section.scss', './vc-result-status.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -58,6 +59,7 @@ export class VcCollegeStudentsComponent implements OnInit {
       students,
       withoutCentre: students - withCentre.reduce((t, r) => t + r.students, 0),
       colleges: colleges.size,
+      campusColleges: new Set(campus.map((r) => r.collegeCode)).size,
       campusStudents: campus.reduce((t, r) => t + r.students, 0),
       centres: new Set(withCentre.map((r) => r.examCentreCode)).size,
     };
