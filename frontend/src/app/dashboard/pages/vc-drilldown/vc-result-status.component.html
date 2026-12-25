@@ -2,19 +2,84 @@
   <header class="section__head">
     <div>
       <h2 class="section__title">Result status</h2>
-      <p class="section__sub">Pass and fail for each semester of a course. Pass means at or above the pass line.</p>
+      <p class="section__sub">Paper-wise result, and pass and fail for each semester of a course. Pass means at or above the pass line.</p>
     </div>
-    <label class="rs__field">
-      <span class="rs__label">Course</span>
-      <select [ngModel]="courseId()" (ngModelChange)="courseId.set($event)">
-        @for (c of courses(); track c.courseId) {
-          <option [ngValue]="c.courseId">{{ c.course }}{{ c.type ? ' (' + c.type + ')' : '' }}</option>
-        }
-      </select>
-    </label>
+    <div class="rs__filters">
+      <label class="rs__field">
+        <span class="rs__label">Course</span>
+        <select [ngModel]="courseId()" (ngModelChange)="selectCourse($event)">
+          @for (c of courses(); track c.courseId) {
+            <option [ngValue]="c.courseId">{{ c.course }}{{ c.type ? ' (' + c.type + ')' : '' }}</option>
+          }
+        </select>
+      </label>
+      <label class="rs__field rs__field--sem">
+        <span class="rs__label">Semester</span>
+        <select [ngModel]="semNo()" (ngModelChange)="selectSem($event)">
+          @for (s of semesters(); track s) {
+            <option [value]="s">Semester {{ s }}</option>
+          }
+        </select>
+      </label>
+      <button type="button" class="ra__search" (click)="loadRa(true)" [disabled]="raLoading() || !semNo()">Search</button>
+    </div>
     <a class="rs__link" routerLink="/evaluation-report" [queryParams]="{ tab: 'result' }">Full report →</a>
   </header>
 
+  <div class="ra">
+    <h3 class="ra__title">Result Analysis</h3>
+    <p class="ra__sub">{{ raSubtitle() }}</p>
+
+    @if (raError()) {
+      <p class="rs__error" role="alert">{{ raError() }}</p>
+    }
+
+    @if (ra(); as a) {
+      <h4 class="ra__h">Paper-wise result</h4>
+      <p class="ra__sub">Students in each marks range, for every paper. Absent / UFM means no numeric marks were entered.</p>
+      <div class="rs__table-wrap">
+        <table class="rs__table">
+          <thead>
+            <tr>
+              <th>Paper code</th>
+              <th>Paper title</th>
+              @for (l of paperLabels(); track $index) {
+                <th class="num">{{ l }}</th>
+              }
+              <th class="num">Total students</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (p of a.papers; track p.code; let i = $index) {
+              <tr>
+                <td><span class="ra__dot" [style.background]="paperColor(i)" aria-hidden="true"></span>{{ p.code }}</td>
+                <td>{{ p.title }}</td>
+                @for (v of paperCells(p); track $index) {
+                  <td class="num">{{ v | number }}</td>
+                }
+                <td class="num">{{ p.total | number }}</td>
+              </tr>
+            } @empty {
+              <tr><td colspan="9" class="rs__empty">No marks entered for this course and semester.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <h4 class="ra__h">Students in each range, by paper</h4>
+      <div class="ra__chart ra__chart--tall" [appEchart]="paperChartOptions()"></div>
+
+      <h4 class="ra__h">Overall: students by percentage range</h4>
+      <p class="ra__sub">
+        {{ a.aggregate.total | number }} students counted. {{ a.aggregate.pending | number }} have no marks yet and are not in the total.
+      </p>
+      <div class="ra__chart" [appEchart]="aggChartOptions()"></div>
+    } @else if (raLoading()) {
+      <p class="rs__empty"><span class="rs__spin" aria-hidden="true"></span>Loading result analysis. This can take up to 30 seconds.</p>
+    }
+  </div>
+
+  <h3 class="ra__title ra__title--pf">Pass and fail by semester</h3>
   @if (summary()) {
     @if (rows().length) {
       <div class="rs__stats">
