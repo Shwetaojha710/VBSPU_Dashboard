@@ -202,11 +202,12 @@ const collegeStudents = (courseId, semNo, collegeCode, band) =>
       for (const r of result.recordset) {
         let st = students.get(r.RollNo);
         if (!st) {
-          st = { rollNo: r.RollNo, name: r.StudentName ?? '', copyCodes: '', result: RESULT_LABEL[code], papers: {} };
+          st = { rollNo: r.RollNo, name: r.StudentName ?? '', copyCodes: '', result: RESULT_LABEL[code], papers: {}, copies: {} };
           students.set(r.RollNo, st);
         }
         if (r.CopyCode && !st.copyCodes.includes(r.CopyCode)) st.copyCodes = st.copyCodes ? `${st.copyCodes}, ${r.CopyCode}` : r.CopyCode;
         st.papers[r.CatchNo] = r.Marks != null ? Number(r.Marks) : (r.MarksText ?? '');
+        st.copies[r.CatchNo] = r.CopyCode ?? '';
       }
     }
     return [...students.values()].sort((a, b) => String(a.rollNo).localeCompare(String(b.rollNo)));
