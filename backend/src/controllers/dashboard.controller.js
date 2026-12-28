@@ -375,6 +375,7 @@ const getCopyScanStatusDetails = async (req, res, next) => {
         page: req.query.page,
         pageSize: req.query.pageSize,
         search: req.query.search,
+        lotNo: req.query.lot,
       })
     );
   } catch (err) {
@@ -382,6 +383,46 @@ const getCopyScanStatusDetails = async (req, res, next) => {
       return next(new ApiError(400, err.message));
     }
     console.error('Copy scan status details failed:', err.message);
+    next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
+  }
+};
+
+const getCopyScanLots = async (req, res, next) => {
+  try {
+    res.status(200).json(
+      await copyScanStatusService.getLotGroups({
+        year: req.query.year,
+        level: req.query.level,
+        stage: req.query.stage,
+        course: req.query.course,
+        sem: req.query.sem,
+        subject: req.query.subject,
+        date: req.query.date,
+        search: req.query.search,
+        page: req.query.page,
+        pageSize: req.query.pageSize,
+      })
+    );
+  } catch (err) {
+    if (err.status === 400) {
+      return next(new ApiError(400, err.message));
+    }
+    console.error('Copy scan lots failed:', err.message);
+    next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
+  }
+};
+
+const getCopyScanLotOptions = async (req, res, next) => {
+  try {
+    res.status(200).json(
+      await copyScanStatusService.getLotOptions({
+        year: req.query.year,
+        level: req.query.level,
+        course: req.query.course,
+      })
+    );
+  } catch (err) {
+    console.error('Copy scan lot options failed:', err.message);
     next(new ApiError(503, 'Dashboard data is temporarily unavailable'));
   }
 };
@@ -661,6 +702,8 @@ module.exports = {
   getCopyScanStatus,
   getCopyScanStatusDetails,
   getCopyScanBreakdown,
+  getCopyScanLots,
+  getCopyScanLotOptions,
   getCopyScanTrend,
   getVcSummary,
   getVcColleges,

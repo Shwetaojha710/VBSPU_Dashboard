@@ -294,7 +294,7 @@
                 @for (s of raPaperStudentRows(); track s.rollNo + s.copyCode; let i = $index) {
                   <tr>
                     <td>{{ i + 1 }}</td>
-                    <td>{{ s.rollNo }}</td>
+                    <td><b>{{ s.rollNo }}</b></td>
                     <td>{{ s.copyCode }}</td>
                     <td>{{ s.name }}</td>
                     <td>{{ s.collegeCode ?? '-' }}</td>
@@ -325,10 +325,10 @@
                 @for (s of raStudentRows(); track s.rollNo; let i = $index) {
                   <tr>
                     <td>{{ i + 1 }}</td>
-                    <td>{{ s.rollNo }}</td>
+                    <td><b>{{ s.rollNo }}</b></td>
                     <td>{{ s.name }}</td>
                     @for (p of ra()?.papers ?? []; track p.code) {
-                      <td class="num" [class.rs__low]="isBelowPass(s.papers[p.code])">{{ s.papers[p.code] }}<small class="rs__copy">{{ s.copies[p.code] }}</small></td>
+                      <td class="num" [class.rs__low]="isBelowPass(s.papers[p.code])"><span class="cell-mark"><small class="rs__copy">{{ s.copies[p.code] }}</small><b class="cell-mark__value">{{ s.papers[p.code] }}</b></span></td>
                     }
                     <td><span class="rs__pill" [class.rs__pill--pass]="s.result === 'Pass'" [class.rs__pill--fail]="s.result === 'Fail'" [class.rs__pill--absent]="s.result === 'Absent / UFM'">{{ s.result }}</span></td>
                   </tr>
