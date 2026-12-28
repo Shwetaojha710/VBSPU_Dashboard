@@ -529,3 +529,80 @@
 .ra-link.ra-link--low {
   color: #dc2626;
 }
+
+.rs__copy {
+  display: block;
+  font-size: 10px;
+  font-weight: normal;
+  color: #627486;
+}
+
+/* Student list: easier to read */
+.rs__copy {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #eef4f9;
+  color: #344054;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.rs__pill {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #eef2f6;
+  color: #475467;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.rs__pill--pass {
+  background: #e7f7ee;
+  color: #067647;
+}
+
+.rs__pill--fail {
+  background: #fdecec;
+  color: #b42318;
+}
+
+.rs__pill--absent {
+  background: #f2f4f7;
+  color: #667085;
+}
+
+.rs__chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: 12px;
+  align-self: center;
+}
+
+.rs__chip {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.ra-modal__body thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.ra-modal__body tbody tr:nth-child(even) td {
+  background: #f8fafc;
+}
+
+.ra-modal__body tbody tr:hover td {
+  background: #eef5fb;
+}

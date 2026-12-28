@@ -75,6 +75,8 @@ interface RaStudent {
   copyCodes: string;
   result: string;
   papers: Record<string, number | string>;
+  /** The copy code of each paper, by paper code. */
+  copies: Record<string, string>;
 }
 
 /** One student of a paper list. */
@@ -330,6 +332,13 @@ export class ResultAnalysisComponent implements OnInit {
   });
 
   /** Rows of the open paper list, narrowed by the search box. */
+  /** How many students of the open college list passed, failed, or are absent / UFM. */
+  protected readonly studentCounts = computed(() => {
+    const rows = this.raStudentRows();
+    const count = (result: string) => rows.filter((s) => s.result === result).length;
+    return { pass: count('Pass'), fail: count('Fail'), absent: count('Absent / UFM') };
+  });
+
   protected readonly raPaperStudentRows = computed(() => {
     const q = this.raStudentQuery().trim();
     return this.raPaperStudents().filter((s) => !q || matches(`${s.rollNo} ${s.copyCode} ${s.name}`, q));
