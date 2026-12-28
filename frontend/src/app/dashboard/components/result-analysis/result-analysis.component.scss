@@ -606,3 +606,27 @@
 .ra-modal__body tbody tr:hover td {
   background: #eef5fb;
 }
+
+/* Marks with their copy code on the left, bold, with a clear gap */
+.cell-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.cell-mark__value {
+  min-width: 2.2em;
+  text-align: right;
+  font-weight: 800;
+}
+
+.rs__copy {
+  font-weight: 800;
+}
+
+/* Copy codes: larger and bold */
+.rs__copy {
+  font-size: 13px;
+  font-weight: 800;
+}

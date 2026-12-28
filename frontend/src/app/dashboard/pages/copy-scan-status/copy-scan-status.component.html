@@ -126,13 +126,14 @@
         <div>
           <h2>{{ active.step }}. {{ active.title }}</h2>
           <p>
-            {{ detailTotalRows() | number }} records
+            {{ (lotMode() && !openLot() ? lotTotal() : detailTotalRows()) | number }} {{ lotMode() && !openLot() ? 'lots' : 'records' }}
             @if (detailTotalCopies()) {
-              · {{ detailTotalCopies() | number }} copies
+              · {{ (lotMode() && !openLot() ? lotCopies() : detailTotalCopies()) | number }} copies
             }
           </p>
         </div>
         <div class="detail__actions">
+          @if (!lotMode()) {
           <label class="field field--search">
             <span class="field__label">Search</span>
             <input
@@ -144,10 +145,135 @@
               placeholder="Lot / course / paper / barcode…"
             />
           </label>
+          }
           <button type="button" class="btn" (click)="closeDetails()">Close</button>
         </div>
       </header>
 
+      @if (lotMode() && !openLot()) {
+        <div class="lots">
+          <div class="lots__filters">
+            <label class="field">
+              <span class="field__label">UG / PG</span>
+              <select class="field__control" [value]="level()" (change)="onLotLevel($any($event.target).value)">
+                <option value="all">All</option>
+                <option value="ug">UG</option>
+                <option value="pg">PG</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field__label">Course</span>
+              <select class="field__control" [value]="lotCourse()" (change)="onLotCourse($any($event.target).value)">
+                <option value="">All courses</option>
+                @for (c of lotOptions().courses; track c) {
+                  <option [value]="c">{{ c }}</option>
+                }
+              </select>
+            </label>
+            <label class="field">
+              <span class="field__label">Semester</span>
+              <select class="field__control" [value]="lotSem()" (change)="onLotSem($any($event.target).value)">
+                <option value="">All semesters</option>
+                @for (s of lotOptions().sems; track s) {
+                  <option [value]="s">{{ s === 'Unclear' ? 'Unclear' : 'Semester ' + s }}</option>
+                }
+              </select>
+            </label>
+            <label class="field">
+              <span class="field__label">Subject</span>
+              <select class="field__control" [value]="lotSubject()" (change)="onLotSubject($any($event.target).value)">
+                <option value="">All subjects</option>
+                @for (s of lotOptions().subjects; track s) {
+                  <option [value]="s">{{ s }}</option>
+                }
+              </select>
+            </label>
+            @if (selectedStage() === 'allotted') {
+              <label class="field">
+                <span class="field__label">Allot date</span>
+                <input class="field__control" type="date" [value]="lotDate()" (change)="onLotDate($any($event.target).value)" />
+              </label>
+            }
+            <label class="field field--search">
+              <span class="field__label">Search</span>
+              <input
+                class="field__control"
+                type="search"
+                [value]="lotSearch()"
+                (change)="onLotSearch($any($event.target).value)"
+                (keyup.enter)="onLotSearch($any($event.target).value)"
+                placeholder="Lot / course / subject / barcode…"
+              />
+            </label>
+            <button type="button" class="btn" (click)="clearLotFilters()">Clear filters</button>
+          </div>
+          @if (lotSubject()) {
+            <div class="lots__scope">
+              <span><strong>Subject:</strong> {{ lotSubject() }} · {{ lotCourse() }}</span>
+              <span>{{ lotTotal() | number }} lots · {{ lotCopies() | number }} total copies</span>
+              <button type="button" class="btn" (click)="clearSubject()">Show all subjects</button>
+            </div>
+          }
+          @if (lotError()) {
+            <p class="page__error" role="alert">{{ lotError() }}</p>
+          }
+          <div class="table-wrap" [class.detail__body--busy]="lotLoading()">
+            <table class="grid">
+              <thead>
+                <tr>
+                  <th>S.No.</th>
+                  <th>Lot Number</th>
+                  <th>Lot Barcode</th>
+                  <th>Course</th>
+                  <th>Subject</th>
+                  <th>Paper Code</th>
+                  <th>Semester</th>
+                  <th>Total Copies</th>
+                  <th>Teachers</th>
+                  <th>Evaluation Date</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (r of lotRows(); track r.lotNo) {
+                  <tr class="lot-row" tabindex="0" (click)="openLotRows(r.lotNo)" (keydown.enter)="openLotRows(r.lotNo)">
+                    <td>{{ r.sNo }}</td>
+                    <td><strong>{{ r.lotNo }}</strong></td>
+                    <td>{{ r.lotBarcode }}</td>
+                    <td>{{ r.course }}</td>
+                    <td><button type="button" class="subject-link" title="Show only this subject's lots" (click)="onSubjectClick($event, r)" (keydown.enter)="$event.stopPropagation()">{{ r.subject }}</button></td>
+                    <td>{{ r.paperCode }}</td>
+                    <td>{{ r.sem === 'Unclear' ? 'Unclear' : r.sem }}</td>
+                    <td>{{ r.copies | number }}</td>
+                    <td>{{ r.evaluators | number }}</td>
+                    <td>{{ r.dateAllot ?? '—' }}</td>
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td colspan="10" class="empty">No lots match these filters.</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <div class="pager__info">
+              <span>Showing {{ lotPageStart() | number }}–{{ lotPageEnd() | number }} of {{ lotTotal() | number }} lots</span>
+              <strong class="pager__sum">Total copies: {{ lotCopies() | number }}</strong>
+            </div>
+            <div class="pager__nav">
+              <button type="button" class="btn" (click)="lotPrev()" [disabled]="lotPageNo() <= 1 || lotLoading()">‹ Prev</button>
+              <span class="pager__page">Page {{ lotPageNo() }} / {{ lotTotalPages() }}</span>
+              <button type="button" class="btn" (click)="lotNext()" [disabled]="lotPageNo() >= lotTotalPages() || lotLoading()">Next ›</button>
+            </div>
+          </div>
+        </div>
+      }
+      @if (lotMode() && openLot()) {
+        <div class="lots__open">
+          <button type="button" class="btn" (click)="closeLot()">‹ All lots</button>
+          <span>Lot <strong>{{ openLot() }}</strong> · copies of this lot</span>
+        </div>
+      }
       @if (detailMessage()) {
         <p class="page__hint">{{ detailMessage() }}</p>
       }
@@ -155,6 +281,7 @@
         <p class="page__error" role="alert">{{ detailError() }}</p>
       }
 
+      @if (!lotMode() || openLot()) {
       <div class="detail__body" [class.detail__body--busy]="detailLoading()">
         @if (detailLoading()) {
           <div class="detail__loader">Loading details…</div>
@@ -188,8 +315,9 @@
           </table>
         </div>
       </div>
+      }
 
-      @if (detailTotalRows() > 0) {
+      @if (detailTotalRows() > 0 && (!lotMode() || openLot())) {
         <div class="pager">
           <div class="pager__info">
             <span>

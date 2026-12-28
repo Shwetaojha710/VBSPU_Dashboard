@@ -324,7 +324,7 @@ const mapLotRow = (r, index, offset) => ({
 });
 
 /** Barcode-coded lots from dbo.LOT (course / paper). */
-const getBarcodeStageDetails = async ({ year, level, page, pageSize, search }) => {
+const getBarcodeStageDetails = async ({ year, level, page, pageSize, search, lotNo }) => {
   const pool = await poolForYear(year);
   const offset = (page - 1) * pageSize;
   const searchSql = search
@@ -337,6 +337,7 @@ const getBarcodeStageDetails = async ({ year, level, page, pageSize, search }) =
   const where = `
     WHERE 1 = 1
       ${courseTypeFilter('C', level)}
+      ${lotNo ? 'AND L.LOT_NO = @lotNo' : ''}
       ${searchSql}
   `;
   // Lots that hold STUDENT_MARKS copies; copies per lot = row count (portal Lot Detail Report).
@@ -360,6 +361,10 @@ const getBarcodeStageDetails = async ({ year, level, page, pageSize, search }) =
     .input('pageSize', sql.Int, pageSize);
   countReq.timeout = 120000;
   listReq.timeout = 120000;
+  if (lotNo) {
+    countReq.input('lotNo', sql.NVarChar(40), lotNo);
+    listReq.input('lotNo', sql.NVarChar(40), lotNo);
+  }
   if (search) {
     countReq.input('search', sql.NVarChar(80), `%${search}%`);
     listReq.input('search', sql.NVarChar(80), `%${search}%`);
@@ -401,7 +406,7 @@ const getBarcodeStageDetails = async ({ year, level, page, pageSize, search }) =
 };
 
 /** Allotted / received rows from dbo.Lot_Allotment + LOT (course) + teacher. */
-const getAllotmentStageDetails = async ({ year, level, stage, page, pageSize, search }) => {
+const getAllotmentStageDetails = async ({ year, level, stage, page, pageSize, search, lotNo }) => {
   const pool = await poolForYear(year);
   const offset = (page - 1) * pageSize;
   const receivedOnly = stage === 'received';
@@ -449,6 +454,7 @@ const getAllotmentStageDetails = async ({ year, level, stage, page, pageSize, se
     WHERE 1 = 1
       ${receivedOnly ? 'AND A.DateReceived IS NOT NULL' : ''}
       ${courseTypeFilter('C', level)}
+      ${lotNo ? 'AND A.Lot_No = @lotNo' : ''}
       ${searchSql}
   `;
 
@@ -460,6 +466,10 @@ const getAllotmentStageDetails = async ({ year, level, stage, page, pageSize, se
   if (search) {
     countReq.input('search', sql.NVarChar(80), `%${search}%`);
     listReq.input('search', sql.NVarChar(80), `%${search}%`);
+  }
+  if (lotNo) {
+    countReq.input('lotNo', sql.VarChar(40), lotNo);
+    listReq.input('lotNo', sql.VarChar(40), lotNo);
   }
 
   const [countResult, listResult] = await Promise.all([
@@ -511,11 +521,11 @@ const getAllotmentStageDetails = async ({ year, level, stage, page, pageSize, se
   };
 };
 
-const getLotStageDetails = async ({ year, level, stage, page, pageSize, search }) => {
+const getLotStageDetails = async ({ year, level, stage, page, pageSize, search, lotNo }) => {
   if (stage === 'allotted' || stage === 'received') {
-    return getAllotmentStageDetails({ year, level, stage, page, pageSize, search });
+    return getAllotmentStageDetails({ year, level, stage, page, pageSize, search, lotNo });
   }
-  return getBarcodeStageDetails({ year, level, page, pageSize, search });
+  return getBarcodeStageDetails({ year, level, page, pageSize, search, lotNo });
 };
 
 const getFlapStageDetails = async ({ year, page, pageSize, search }) => {
@@ -714,6 +724,164 @@ const getScanStageDetails = async ({ year, stage, page, pageSize, search }) => {
 const detailCache = new Map();
 const DETAIL_TTL_MS = 60000;
 
+/** Semester of each course and paper name from the paper master; "Unclear" when one paper name is in more than one semester. */
+const paperSemesterCte = `
+    PS AS (
+      SELECT course, paper,
+        CASE WHEN COUNT(DISTINCT SemNo) = 1 THEN MAX(SemNo) ELSE 'Unclear' END AS SemNo
+      FROM (
+        SELECT LTRIM(RTRIM(C.Course)) AS course, LTRIM(RTRIM(P.PAPERNAME)) AS paper, LTRIM(RTRIM(P.SEMNO)) AS SemNo
+        FROM dbo.PAPERMASTER P WITH (NOLOCK)
+        INNER JOIN dbo.Course C WITH (NOLOCK) ON C.PK_CourseID = P.COURSEID
+      ) X
+      GROUP BY course, paper
+    )`;
+
+/** One row per lot: course, subject, paper, copies, evaluators, allot date and semester. */
+const lotListCte = (level, stage) => `
+    SMC AS (
+      SELECT LOT_NO, COUNT(*) AS Copies
+      FROM dbo.STUDENT_MARKS WITH (NOLOCK)
+      WHERE LOT_NO IS NOT NULL
+      GROUP BY LOT_NO
+    ),
+    AL AS (
+      SELECT A.Lot_No,
+        MIN(A.DateCreated) AS DateAllot,
+        COUNT(DISTINCT A.ExaminerCode) AS Evaluators,
+        SUM(ISNULL(SMC.Copies, 0)) AS Copies,
+        MAX(CASE WHEN A.DateReceived IS NOT NULL THEN 1 ELSE 0 END) AS Received
+      FROM dbo.Lot_Allotment A WITH (NOLOCK)
+      LEFT JOIN SMC ON SMC.LOT_NO = A.Lot_No
+      GROUP BY A.Lot_No
+    ),
+    ${paperSemesterCte},
+    LT AS (
+      SELECT DISTINCT L.LOT_NO, L.LOT_BARCODE,
+        ISNULL(NULLIF(LTRIM(RTRIM(L.COURSE)), ''), '—') AS Course,
+        ISNULL(NULLIF(LTRIM(RTRIM(L.SUBJECT)), ''), '—') AS Subject,
+        LTRIM(RTRIM(L.PAPER_CODE)) AS PaperCode,
+        LTRIM(RTRIM(L.PAPER_NAME)) AS PaperName
+      FROM dbo.LOT L WITH (NOLOCK)
+      ${level === 'all' ? '' : `INNER JOIN dbo.Course C WITH (NOLOCK)
+        ON C.Course = L.COURSE AND ISNULL(C.IsDeleted, 0) = 0`}
+      WHERE 1 = 1 ${courseTypeFilter('C', level)}
+    ),
+    G AS (
+      SELECT LT.LOT_NO AS lotNo, LT.LOT_BARCODE AS lotBarcode, LT.Course AS course, LT.Subject AS subject,
+        LT.PaperCode AS paperCode, LT.PaperName AS paperName,
+        ISNULL(PS.SemNo, 'Unclear') AS sem,
+        ${stage === 'barcode' ? 'SMC.Copies' : 'AL.Copies'} AS copies, AL.Evaluators AS evaluators, AL.DateAllot AS dateAllot, AL.Received AS received
+      FROM LT
+      LEFT JOIN PS ON PS.course = LT.Course AND PS.paper = LT.PaperName
+      ${stage === 'barcode'
+        ? 'INNER JOIN SMC ON SMC.LOT_NO = LT.LOT_NO LEFT JOIN AL ON AL.Lot_No = LT.LOT_NO'
+        : `INNER JOIN AL ON AL.Lot_No = LT.LOT_NO ${stage === 'received' ? 'AND AL.Received = 1' : ''}
+           LEFT JOIN SMC ON SMC.LOT_NO = LT.LOT_NO`}
+    )`;
+
+/** Lots with their course, subject, semester, copies and allot date, filtered and paged. */
+const getLotGroups = async (filters = {}) => {
+  const year = resolveYear(filters.year);
+  const level = resolveLevel(filters.level);
+  const stage = String(filters.stage || '').trim().toLowerCase();
+  if (!['barcode', 'allotted', 'received'].includes(stage)) {
+    const err = new Error('Invalid stage');
+    err.status = 400;
+    throw err;
+  }
+  const page = resolvePage(filters.page);
+  const size = Math.min(Math.max(Number(filters.pageSize) || 25, 1), 200);
+  const course = String(filters.course || '').trim().slice(0, 120) || null;
+  const sem = String(filters.sem || '').trim().slice(0, 20) || null;
+  const subject = String(filters.subject || '').trim().slice(0, 200) || null;
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(filters.date || '')) ? String(filters.date) : null;
+  const search = String(filters.search || '').trim().slice(0, 60);
+  const offset = (page - 1) * size;
+  const pool = await poolForYear(year);
+  const request = () => {
+    const r = pool.request();
+    r.timeout = 120000;
+    r.input('course', sql.NVarChar(120), course);
+    r.input('sem', sql.NVarChar(20), sem);
+    r.input('subject', sql.NVarChar(200), subject);
+    r.input('date', sql.Date, date);
+    r.input('search', sql.NVarChar(80), search ? `%${search}%` : null);
+    return r;
+  };
+  const filtered = `F AS (
+      SELECT * FROM G
+      WHERE (@course IS NULL OR course = @course)
+        AND (@sem IS NULL OR sem = @sem)
+        AND (@subject IS NULL OR subject = @subject)
+        AND (@date IS NULL OR CAST(dateAllot AS date) = @date)
+        AND (@search IS NULL OR lotNo LIKE @search OR lotBarcode LIKE @search OR course LIKE @search
+          OR subject LIKE @search OR paperCode LIKE @search OR paperName LIKE @search)
+    )`;
+  const head = `;WITH ${lotListCte(level, stage)}, ${filtered}`;
+  const countReq = request();
+  const listReq = request().input('offset', sql.Int, offset).input('pageSize', sql.Int, size);
+  const [countResult, listResult] = await Promise.all([
+    countReq.query(`${head} SELECT COUNT(*) AS totalLots, ISNULL(SUM(copies), 0) AS totalCopies FROM F`),
+    listReq.query(`${head}
+      SELECT lotNo, lotBarcode, course, subject, paperCode, paperName, sem, copies, evaluators, dateAllot, received
+      FROM F
+      ORDER BY dateAllot DESC, lotNo
+      OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY`),
+  ]);
+  const totals = countResult.recordset?.[0] || {};
+  return {
+    year: String(year),
+    level,
+    stage,
+    page,
+    pageSize: size,
+    totalLots: num(totals.totalLots),
+    totalCopies: num(totals.totalCopies),
+    rows: (listResult.recordset || []).map((r, i) => ({
+      sNo: offset + i + 1,
+      lotNo: display(r.lotNo),
+      lotBarcode: display(r.lotBarcode),
+      course: display(r.course),
+      subject: display(r.subject),
+      paperCode: display(r.paperCode),
+      paperName: display(r.paperName),
+      sem: display(r.sem),
+      copies: num(r.copies),
+      evaluators: num(r.evaluators),
+      dateAllot: r.dateAllot ? formatDateTime(r.dateAllot) : null,
+      received: Boolean(r.received),
+    })),
+  };
+};
+
+/** Course, subject and semester choices for the lot filters, for the level and course chosen. */
+const getLotOptions = async (filters = {}) => {
+  const year = resolveYear(filters.year);
+  const level = resolveLevel(filters.level);
+  const course = String(filters.course || '').trim().slice(0, 120) || null;
+  const pool = await poolForYear(year);
+  const request = () => {
+    const r = pool.request();
+    r.timeout = 120000;
+    r.input('course', sql.NVarChar(120), course);
+    return r;
+  };
+  const lots = `;WITH ${lotScopeCte(level)}`;
+  const [courses, subjects, sems] = await Promise.all([
+    request().query(`${lots} SELECT DISTINCT Course FROM LT ORDER BY Course`),
+    request().query(`${lots} SELECT DISTINCT Subject FROM LT WHERE (@course IS NULL OR Course = @course) ORDER BY Subject`),
+    request().query(`;WITH ${paperSemesterCte} SELECT DISTINCT SemNo FROM PS WHERE (@course IS NULL OR course = @course) ORDER BY SemNo`),
+  ]);
+  return {
+    year: String(year),
+    level,
+    courses: (courses.recordset || []).map((r) => display(r.Course)),
+    subjects: (subjects.recordset || []).map((r) => display(r.Subject)),
+    sems: (sems.recordset || []).map((r) => display(r.SemNo)),
+  };
+};
+
 const getStageDetails = async (filters = {}) => {
   const stage = resolveStage(filters.stage);
   if (!stage) {
@@ -727,7 +895,8 @@ const getStageDetails = async (filters = {}) => {
   const page = resolvePage(filters.page);
   const pageSize = resolvePageSize(filters.pageSize);
   const search = String(filters.search || '').trim().slice(0, 60);
-  const cacheKey = `${databaseForYear(year)}:${level}:${stage}:${page}:${pageSize}:${search.toLowerCase()}`;
+  const lotNo = String(filters.lotNo || '').trim().slice(0, 40);
+  const cacheKey = `${databaseForYear(year)}:${level}:${stage}:${page}:${pageSize}:${search.toLowerCase()}:${lotNo}`;
   const hit = detailCache.get(cacheKey);
   if (hit && Date.now() - hit.at < DETAIL_TTL_MS) return hit.value;
 
@@ -754,7 +923,7 @@ const getStageDetails = async (filters = {}) => {
   } else if (stage === 'omr' || stage === 'award') {
     detail = await getScanStageDetails({ year, stage, page, pageSize, search });
   } else {
-    detail = await getLotStageDetails({ year, level, stage, page, pageSize, search });
+    detail = await getLotStageDetails({ year, level, stage, page, pageSize, search, lotNo });
   }
 
   const value = {
@@ -1008,4 +1177,4 @@ const getBreakdown = async (filters = {}) => {
   return value;
 };
 
-module.exports = { getFilters, getStatus, getStageDetails, getBreakdown, getTrend };
+module.exports = { getFilters, getStatus, getStageDetails, getBreakdown, getTrend, getLotGroups, getLotOptions };

@@ -26,6 +26,8 @@ router.post('/exam-remuneration/:examinerCode/verify', dashboardController.setEx
 router.get('/exam-remuneration', dashboardController.getExamRemuneration);
 router.get('/copy-scan-status/filters', dashboardController.getCopyScanStatusFilters);
 router.get('/copy-scan-status/details', dashboardController.getCopyScanStatusDetails);
+router.get('/copy-scan-status/lots', dashboardController.getCopyScanLots);
+router.get('/copy-scan-status/lot-options', dashboardController.getCopyScanLotOptions);
 router.get('/copy-scan-status/breakdown', dashboardController.getCopyScanBreakdown);
 router.get('/copy-scan-status/trend', dashboardController.getCopyScanTrend);
 router.get('/vc-summary', dashboardController.getVcSummary);

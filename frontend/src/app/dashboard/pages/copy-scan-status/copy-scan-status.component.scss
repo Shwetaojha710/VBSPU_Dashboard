@@ -548,3 +548,54 @@
     min-width: 0;
   }
 }
+
+/* Lot list and open lot */
+.lots__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin: 8px 0 12px;
+}
+
+.lot-row {
+  cursor: pointer;
+}
+
+.lot-row:hover td,
+.lot-row:focus-visible td {
+  background: #eef5fb;
+  outline: none;
+}
+
+.lots__open {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0 12px;
+}
+
+/* Subject name link and the subject summary line */
+.subject-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #2685b7;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lots__scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0 10px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #eef5fb;
+  font-size: 13px;
+}

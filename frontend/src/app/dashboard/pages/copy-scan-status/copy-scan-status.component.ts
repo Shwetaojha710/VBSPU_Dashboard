@@ -93,19 +93,35 @@ interface DetailResponse {
   rows: DetailRow[];
 }
 
+/** One lot in the lot list (Barcode coded and Allotted stages). */
+interface LotRow {
+  sNo: number;
+  lotNo: string;
+  lotBarcode: string;
+  course: string;
+  subject: string;
+  paperCode: string;
+  paperName: string;
+  sem: string;
+  copies: number;
+  evaluators: number;
+  dateAllot: string | null;
+  received: boolean;
+}
+
 const COLUMN_LABELS: Record<string, string> = {
-  lotNo: 'Lot No',
-  lotBarcode: 'Lot barcode',
+  lotNo: 'Lot Number',
+  lotBarcode: 'Lot Barcode',
   course: 'Course',
   subject: 'Subject',
-  paperCode: 'Paper code',
+  paperCode: 'Paper Code',
   paperName: 'Paper name',
   lots: 'Lots',
   copies: 'Copies',
   scanned: 'Scanned',
   evaluatorName: 'Teacher',
   evaluatorCode: 'Teacher code',
-  dateAllot: 'Allot date',
+  dateAllot: 'Evaluation Date',
   dateRece: 'Receive date',
   barcode: 'Barcode',
   rollNo: 'Roll No',
@@ -219,6 +235,199 @@ export class CopyScanStatusComponent implements OnInit {
     if (cols.includes('scanned')) return 'Page scanned';
     return 'Page total';
   });
+
+  // Lot list for the Barcode coded and Allotted stages: grouped by lot, filtered by course, semester, subject and date
+  protected readonly lotMode = computed(() => {
+    const s = this.selectedStage();
+    return s === 'barcode' || s === 'allotted';
+  });
+  /** The lot whose copies are open, or null for the lot list. */
+  protected readonly openLot = signal<string | null>(null);
+  protected readonly lotRows = signal<LotRow[]>([]);
+  protected readonly lotTotal = signal(0);
+  protected readonly lotCopies = signal(0);
+  protected readonly lotLoading = signal(false);
+  protected readonly lotError = signal('');
+  protected readonly lotPageNo = signal(1);
+  protected readonly lotPageSize = 25;
+  protected readonly lotCourse = signal('');
+  protected readonly lotSem = signal('');
+  protected readonly lotSubject = signal('');
+  /** Course in effect before a subject was picked; "Show all subjects" goes back to it. */
+  private readonly lotCourseBeforeSubject = signal('');
+  protected readonly lotDate = signal('');
+  protected readonly lotSearch = signal('');
+  protected readonly lotOptions = signal<{ courses: string[]; subjects: string[]; sems: string[] }>({
+    courses: [],
+    subjects: [],
+    sems: []
+  });
+  protected readonly lotTotalPages = computed(() => Math.max(1, Math.ceil(this.lotTotal() / this.lotPageSize)));
+  protected readonly lotPageStart = computed(() =>
+    this.lotTotal() ? (this.lotPageNo() - 1) * this.lotPageSize + 1 : 0
+  );
+  protected readonly lotPageEnd = computed(() => Math.min(this.lotPageStart() + this.lotPageSize - 1, this.lotTotal()));
+  private lotSeq = 0;
+
+  /** Opening a lot stage: the filters reset, then the lot list and its choices load. */
+  private startLotView(): void {
+    this.openLot.set(null);
+    this.lotPageNo.set(1);
+    this.lotCourse.set('');
+    this.lotSem.set('');
+    this.lotSubject.set('');
+    this.lotDate.set('');
+    this.lotSearch.set('');
+    this.loadLotOptions();
+    this.loadLots();
+  }
+
+  private lotParams(): HttpParams {
+    let p = new HttpParams()
+      .set('year', this.year())
+      .set('level', this.level())
+      .set('stage', this.selectedStage() ?? '')
+      .set('page', String(this.lotPageNo()))
+      .set('pageSize', String(this.lotPageSize));
+    if (this.lotCourse()) p = p.set('course', this.lotCourse());
+    if (this.lotSem()) p = p.set('sem', this.lotSem());
+    if (this.lotSubject()) p = p.set('subject', this.lotSubject());
+    if (this.lotDate()) p = p.set('date', this.lotDate());
+    if (this.lotSearch().trim()) p = p.set('search', this.lotSearch().trim());
+    return p;
+  }
+
+  private loadLots(): void {
+    const seq = ++this.lotSeq;
+    this.lotLoading.set(true);
+    this.lotError.set('');
+    this.http
+      .get<{ totalLots: number; totalCopies: number; rows: LotRow[] }>(`${environment.apiUrl}/dashboard/copy-scan-status/lots`, {
+        params: this.lotParams()
+      })
+      .subscribe({
+        next: (res) => {
+          if (seq !== this.lotSeq) return;
+          this.lotRows.set(res.rows ?? []);
+          this.lotTotal.set(res.totalLots ?? 0);
+          this.lotCopies.set(res.totalCopies ?? 0);
+          this.lotLoading.set(false);
+        },
+        error: () => {
+          if (seq !== this.lotSeq) return;
+          this.lotRows.set([]);
+          this.lotError.set('Could not load the lots. Please try again.');
+          this.lotLoading.set(false);
+        }
+      });
+  }
+
+  private loadLotOptions(): void {
+    let p = new HttpParams().set('year', this.year()).set('level', this.level());
+    if (this.lotCourse()) p = p.set('course', this.lotCourse());
+    this.http
+      .get<{ courses: string[]; subjects: string[]; sems: string[] }>(`${environment.apiUrl}/dashboard/copy-scan-status/lot-options`, {
+        params: p
+      })
+      .subscribe({
+        next: (res) => this.lotOptions.set({ courses: res.courses ?? [], subjects: res.subjects ?? [], sems: res.sems ?? [] }),
+        error: () => undefined
+      });
+  }
+
+  protected onLotLevel(value: string): void {
+    this.onLevelChange(value as 'all' | 'ug' | 'pg');
+    this.startLotView();
+  }
+
+  protected onLotCourse(value: string): void {
+    this.lotCourse.set(value);
+    this.lotSubject.set('');
+    this.lotSem.set('');
+    this.lotPageNo.set(1);
+    this.loadLotOptions();
+    this.loadLots();
+  }
+
+  protected onLotSem(value: string): void {
+    this.lotSem.set(value);
+    this.lotPageNo.set(1);
+    this.loadLots();
+  }
+
+  protected onLotSubject(value: string): void {
+    this.lotCourseBeforeSubject.set(this.lotCourse());
+    this.lotSubject.set(value);
+    this.lotPageNo.set(1);
+    this.loadLots();
+  }
+
+  protected onLotDate(value: string): void {
+    this.lotDate.set(value);
+    this.lotPageNo.set(1);
+    this.loadLots();
+  }
+
+  protected onLotSearch(value: string): void {
+    this.lotSearch.set(value);
+    this.lotPageNo.set(1);
+    this.loadLots();
+  }
+
+  protected clearLotFilters(): void {
+    this.lotCourse.set('');
+    this.lotSem.set('');
+    this.lotSubject.set('');
+    this.lotDate.set('');
+    this.lotSearch.set('');
+    this.lotPageNo.set(1);
+    this.loadLotOptions();
+    this.loadLots();
+  }
+
+  /** A subject name in the lot list: shows only that subject's lots for its course. */
+  protected onSubjectClick(event: Event, r: LotRow): void {
+    event.stopPropagation();
+    this.lotCourseBeforeSubject.set(this.lotCourse());
+    this.lotCourse.set(r.course);
+    this.lotSubject.set(r.subject);
+    this.lotPageNo.set(1);
+    this.loadLotOptions();
+    this.loadLots();
+  }
+
+  /** "Show all subjects": drops the subject and goes back to the course chosen before it. Semester and search stay. */
+  protected clearSubject(): void {
+    this.lotSubject.set('');
+    this.lotCourse.set(this.lotCourseBeforeSubject());
+    this.lotPageNo.set(1);
+    this.loadLotOptions();
+    this.loadLots();
+  }
+
+  protected lotPrev(): void {
+    if (this.lotPageNo() <= 1) return;
+    this.lotPageNo.update((n) => n - 1);
+    this.loadLots();
+  }
+
+  protected lotNext(): void {
+    if (this.lotPageNo() >= this.lotTotalPages()) return;
+    this.lotPageNo.update((n) => n + 1);
+    this.loadLots();
+  }
+
+  /** Opens one lot: its copies show in the detail table. */
+  protected openLotRows(lotNo: string): void {
+    this.openLot.set(lotNo);
+    this.detailPage.set(1);
+    this.detailSearch.set('');
+    this.loadDetails();
+  }
+
+  protected closeLot(): void {
+    this.openLot.set(null);
+  }
 
   protected readonly stageViews = computed((): StageView[] => {
     const s = this.stages();
@@ -372,7 +581,11 @@ export class CopyScanStatusComponent implements OnInit {
     this.selectedStage.set(stage.key);
     this.detailPage.set(1);
     this.detailSearch.set('');
-    this.loadDetails();
+    if (stage.key === 'barcode' || stage.key === 'allotted') {
+      this.startLotView();
+    } else {
+      this.loadDetails();
+    }
     this.scrollToDetails();
   }
 
@@ -492,6 +705,8 @@ export class CopyScanStatusComponent implements OnInit {
       .set('pageSize', pageSizeParam);
     const q = this.detailSearch().trim();
     if (q) params = params.set('search', q);
+    const lot = this.openLot();
+    if (lot) params = params.set('lot', lot);
 
     this.http
       .get<DetailResponse>(`${environment.apiUrl}/dashboard/copy-scan-status/details`, { params })
@@ -502,7 +717,8 @@ export class CopyScanStatusComponent implements OnInit {
           this.detailTotalRows.set(res.totalRows ?? 0);
           this.detailTotalCopies.set(res.totalCopies ?? 0);
           this.detailMessage.set(res.available === false ? res.message || '' : '');
-          if (!q && res.available !== false) this.syncStageTotal(stage, res);
+          // A total for one lot must not replace the stage card's total.
+          if (!q && !lot && res.available !== false) this.syncStageTotal(stage, res);
           this.detailLoading.set(false);
         },
         error: () => {
